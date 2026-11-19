@@ -1,0 +1,40 @@
+[package]
+name = "vitrea"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+license = "MIT OR Apache-2.0"
+authors = ["Jaco Oversluizen", "vitrea contributors"]
+description = "UI-agnostic 2D/3D Signed Distance Field (SDF), Snellius 3D Vector Refraction, Chromatic Dispersion, Schlick-Fresnel, Closed-Polyline Contour SDF, Star-Convex Meniscus Tessellation, and Viscous Droplet Kinematics Engine."
+readme = "README.md"
+repository = "https://github.com/oversluizen/vitrea"
+documentation = "https://docs.rs/vitrea"
+keywords = ["sdf", "optics", "refraction", "liquid-glass", "math"]
+categories = ["graphics", "mathematics", "simulation"]
+exclude = ["tests/**"]
+
+[package.metadata.docs.rs]
+all-features = true
+
+[dependencies]
+glam = { version = "0.29", features = ["serde"] }
+serde = { version = "1.0", features = ["derive"] }
+
+[dev-dependencies]
+proptest = "1.6"
+
+[lints.rust]
+unsafe_code = "forbid"
+dead_code = "forbid"
+
+[lints.rustdoc]
+broken_intra_doc_links = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+iter_over_hash_type = "deny"
