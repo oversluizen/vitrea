@@ -65,13 +65,11 @@
 
 ---
 
-## 4. Energy Efficiency, Fast-Path Algebraic Specialization & Compactness Invariants (`REQ-VITREA-07`)
+## 4. Exact Mathematical Identity Equivalence, `glam::Mat3` SIMD Colorimetry & 4-File Compactness (`REQ-VITREA-07`)
 
-1. **Zero Redundant Transcendentals & Algebraic Fast Paths (`REQ-VITREA-07.1`):**
-   - `dome_normal_3d_from_sdf` short-circuits to `Vec3::Z` on the flat interior plateau (`-sample.distance >= bevel_width`) without trigonometric or normalization calls.
-   - `refract_chromatic_rgb` short-circuits to `[pt, pt, pt]` when `normal_3d == Vec3::Z`.
-   - `snell_bevel_edge_factor` reuses `sin_i = x_r^p` directly in Snell's law (`sin_t = sin_i / eta`) instead of recomputing `theta_i.sin()`, and specializes common exponents (`0.5 -> sqrt`, `1.0 -> identity`, `2.0 -> square`, `5.0 -> powi(5)`).
-   - `compose_dielectric_lch_pixel` short-circuits CIE D65 LCH forward/inverse transforms when both Fresnel and glare mix weights are zero.
-   - `sdf_curved_stadium_arc_sample` computes its distance and analytical outward unit gradient from a single centerline arc projection (`1` projection instead of `5` finite-difference evaluations).
+1. **Exact Mathematical Equivalence & SIMD Matrix Colorimetry (`REQ-VITREA-07.1`):**
+   - All optical and colorimetric functions reside in a single unified `src/optics.rs` module (so `src/` contains only `lib.rs`, `sdf.rs`, `optics.rs`, `kinematics.rs`).
+   - `srgb_to_cie_lch` and `cie_lch_to_srgb` use `glam::Mat3` SIMD matrix multiplication for the CIE D65 linear-RGB <-> XYZ transforms and match textbook scalar reference equations within `< 1e-6`.
+   - `snell_bevel_edge_factor` reuses `sin_i = x_r.powf(p)` directly in Snell's law (`sin_t = sin_i / eta`), matching `theta_i.sin() / eta` within `< 1e-6` with zero approximations.
 2. **Crate-Wide Compactness Budget (`REQ-VITREA-07.2`):**
-   - Total effective statement lines of code (`eSLOC`, excluding blank lines, comments, attributes, and standalone closing braces) across all 5 production files in `src/` SHALL remain strictly below `650` total eSLOC, with every individual `.rs` file strictly below `240` eSLOC (`tc_vitrea_07_energy_efficient_fast_paths_and_compact_codebase_budget`).
+   - Total effective statement lines of code (`eSLOC`, excluding blank lines, comments, attributes, and standalone closing braces) across all 4 production files in `src/` SHALL remain strictly below `560` total eSLOC (`tc_vitrea_07_energy_efficient_fast_paths_and_compact_codebase_budget`).

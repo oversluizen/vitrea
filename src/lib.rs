@@ -102,7 +102,6 @@
 
 pub mod kinematics;
 pub mod optics;
-mod optics_step9;
 pub mod sdf;
 
 pub use glam::{Vec2 as GlamVec2, Vec3 as GlamVec3};

@@ -14,10 +14,6 @@ fn tc_vitrea_arch_01_mc_purity_and_zero_ui_bloat() {
         ("src/lib.rs", include_str!("../src/lib.rs")),
         ("src/sdf.rs", include_str!("../src/sdf.rs")),
         ("src/optics.rs", include_str!("../src/optics.rs")),
-        (
-            "src/optics_step9.rs",
-            include_str!("../src/optics_step9.rs"),
-        ),
         ("src/kinematics.rs", include_str!("../src/kinematics.rs")),
     ] {
         for forbidden_symbol in [

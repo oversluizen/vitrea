@@ -179,10 +179,6 @@ fn tc_vitrea_04_crates_io_metadata_readme_licenses_and_doctest_readiness() {
         ("src/lib.rs", include_str!("../src/lib.rs")),
         ("src/sdf.rs", include_str!("../src/sdf.rs")),
         ("src/optics.rs", include_str!("../src/optics.rs")),
-        (
-            "src/optics_step9.rs",
-            include_str!("../src/optics_step9.rs"),
-        ),
         ("src/kinematics.rs", include_str!("../src/kinematics.rs")),
     ] {
         assert!(

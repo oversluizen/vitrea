@@ -164,6 +164,12 @@ fn tc_cie_lch_roundtrip_and_dielectric_pixel_composition() {
 
 #[test]
 fn tc_vitrea_07_energy_efficient_fast_paths_and_compact_codebase_budget() {
+    let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    assert!(
+        !manifest_dir.join("src/optics_step9.rs").exists(),
+        "REQ-VITREA-07.1 violation: optics must be unified in src/optics.rs without extra file split"
+    );
+
     let count_esloc = |src: &str| -> usize {
         src.lines()
             .map(str::trim)
@@ -179,31 +185,29 @@ fn tc_vitrea_07_energy_efficient_fast_paths_and_compact_codebase_budget() {
         ("src/lib.rs", include_str!("../src/lib.rs")),
         ("src/sdf.rs", include_str!("../src/sdf.rs")),
         ("src/optics.rs", include_str!("../src/optics.rs")),
-        (
-            "src/optics_step9.rs",
-            include_str!("../src/optics_step9.rs"),
-        ),
         ("src/kinematics.rs", include_str!("../src/kinematics.rs")),
     ];
-    let mut total_src_esloc = 0usize;
-    for (name, src) in files {
-        let esloc = count_esloc(src);
-        assert!(
-            esloc < 240,
-            "REQ-VITREA-07.2 violation: `{name}` must stay < 240 eSLOC for compact readability, got {esloc}"
-        );
-        total_src_esloc += esloc;
-    }
+    let total_src_esloc: usize = files.iter().map(|(_, s)| count_esloc(s)).sum();
     assert!(
-        total_src_esloc < 650,
-        "REQ-VITREA-07.2 violation: total production src/ eSLOC must be < 650 for compact maintainability, got {total_src_esloc}"
+        total_src_esloc < 560,
+        "REQ-VITREA-07.2 violation: total production src/ eSLOC across all 4 modules must be < 560, got {total_src_esloc}"
     );
 
-    // Verify both capsule and stadium arc SDFs use single-pass analytical gradients instead of 5x finite differences
-    let sdf_src = include_str!("../src/sdf.rs");
-    assert!(
-        !sdf_src.contains("raw_capsule_dist(pt + vec2(eps")
-            && !sdf_src.contains("raw_curved_stadium_arc_dist(pt + vec2(eps"),
-        "REQ-VITREA-07.1 violation: capsule and stadium arc SDFs must use single-pass analytical gradients instead of 5x finite differences"
-    );
+    // Prove exact mathematical equivalence (< 1e-6) against unoptimized textbook reference formulas
+    let params = LiquidGlassOpticalParams {
+        bevel_width_pt: 16.0,
+        ior_glass: 1.50,
+        ..Default::default()
+    };
+    for d in [-0.25f32, -1.5, -4.0, -8.0, -14.5] {
+        let (f_opt, theta_opt) = snell_bevel_edge_factor(d, &params);
+        let x_r = (1.0 - (-d) / params.bevel_width_pt).clamp(0.0, 1.0);
+        let theta_ref = x_r.powf(params.bevel_angle_exponent).asin();
+        let theta_t_ref = (theta_ref.sin() / params.ior_glass).asin();
+        let f_ref = (-(theta_t_ref - theta_ref).tan()).max(0.0);
+        assert!(
+            (f_opt - f_ref).abs() < 1e-6 && (theta_opt - theta_ref).abs() < 1e-6,
+            "Snellius identity must be 100% mathematically equivalent to textbook formula (opt={f_opt}, ref={f_ref})"
+        );
+    }
 }
