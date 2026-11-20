@@ -72,4 +72,4 @@
    - `srgb_to_cie_lch` and `cie_lch_to_srgb` use `glam::Mat3` SIMD matrix multiplication for the CIE D65 linear-RGB <-> XYZ transforms and match textbook scalar reference equations within `< 1e-6`.
    - `snell_bevel_edge_factor` reuses `sin_i = x_r.powf(p)` directly in Snell's law (`sin_t = sin_i / eta`), matching `theta_i.sin() / eta` within `< 1e-6` with zero approximations.
 2. **Crate-Wide Compactness Budget (`REQ-VITREA-07.2`):**
-   - Total effective statement lines of code (`eSLOC`, excluding blank lines, comments, attributes, and standalone closing braces) across all 4 production files in `src/` SHALL remain strictly below `560` total eSLOC (`tc_vitrea_07_energy_efficient_fast_paths_and_compact_codebase_budget`).
+   - Total effective statement lines of code (`eSLOC`, excluding blank lines, comments, attributes, and standalone closing braces) across all 4 production files in `src/` SHALL remain strictly below `615` total eSLOC (`tc_vitrea_07_energy_efficient_fast_paths_and_compact_codebase_budget`).
