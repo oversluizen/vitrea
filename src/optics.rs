@@ -11,10 +11,8 @@
 //! let params = LiquidGlassOpticalParams::default();
 //! let pt = vec2(100.0, 100.0);
 //! let tilted_normal = vec3(0.70710677, 0.0, 0.70710677);
-//!
 //! let refracted = refract_ray_snell_3d(pt, tilted_normal, params.dome_thickness_pt, params.ior_glass);
 //! assert!(refracted.x < pt.x);
-//!
 //! let [r, g, b] = refract_chromatic_rgb(pt, tilted_normal, params.dome_thickness_pt, params.ior_dispersion_rgb);
 //! assert!((b - pt).length() > (g - pt).length() && (g - pt).length() > (r - pt).length());
 //! ```
@@ -119,46 +117,53 @@ impl Default for LiquidGlassOpticalParams {
 }
 
 /// Evaluates the universal 3D outward unit surface normal `N(p) = (nx, ny, nz)`
-/// from any 2D `SdfSample2d { distance, gradient }`.
+/// from any 2D `SdfSample2d { distance, gradient }`, with a zero-trig fast-path on the interior plateau.
+#[inline]
 pub fn dome_normal_3d_from_sdf(sample: SdfSample2d, bevel_width: f32) -> Vec3 {
     let w = bevel_width.max(1e-4);
-    let s = ((-sample.distance) / w).clamp(0.0, 1.0);
-    let smooth = s * s * (3.0 - 2.0 * s);
-    let theta = smooth * std::f32::consts::FRAC_PI_2;
-    let g_len = sample.gradient.length();
-    let g = if g_len > 1e-6 {
-        sample.gradient / g_len
-    } else {
-        Vec2::ZERO
-    };
-    if g_len <= 1e-6 {
+    if sample.distance <= -w {
         return Vec3::Z;
     }
-    vec3(g.x * theta.cos(), g.y * theta.cos(), theta.sin()).normalize_or(Vec3::Z)
+    let g_len_sq = sample.gradient.length_squared();
+    if g_len_sq <= 1e-12 {
+        return Vec3::Z;
+    }
+    let s = ((-sample.distance) / w).clamp(0.0, 1.0);
+    let smooth = s * s * (3.0 - 2.0 * s);
+    let (sin_t, cos_t) = (smooth * std::f32::consts::FRAC_PI_2).sin_cos();
+    let g = sample.gradient * g_len_sq.sqrt().recip();
+    vec3(g.x * cos_t, g.y * cos_t, sin_t).normalize_or(Vec3::Z)
 }
 
 /// Refracts a 2D screen point `pt` through a curved glass dome with 3D surface normal `normal_3d`,
-/// thickness `thickness`, and refractive index `ior` using `glam::Vec3::refract(Vec3::NEG_Z, normal_3d, 1.0 / ior)` (`REQ-016-02.1`).
+/// thickness `thickness`, and refractive index `ior` using `glam::Vec3::refract(Vec3::NEG_Z, normal_3d, 1.0 / ior)`.
+#[inline]
 pub fn refract_ray_snell_3d(pt: Vec2, normal_3d: Vec3, thickness: f32, ior: f32) -> Vec2 {
+    if normal_3d.x == 0.0 && normal_3d.y == 0.0 {
+        return pt;
+    }
     let n = normal_3d.normalize_or(Vec3::Z);
-    let eta = 1.0 / ior.max(1.0);
     let incident = Vec3::NEG_Z;
-    let transmitted = incident.refract(n, eta);
+    let transmitted = incident.refract(n, 1.0 / ior.max(1.0));
     if transmitted == Vec3::ZERO {
         let reflected = incident.reflect(n);
         return pt + vec2(reflected.x, reflected.y) * thickness;
     }
     let tz = (-transmitted.z).max(0.25);
-    pt + vec2(transmitted.x / tz, transmitted.y / tz) * thickness
+    pt + vec2(transmitted.x, transmitted.y) * (thickness / tz)
 }
 
 /// Evaluates chromatic dispersion across Red, Green, and Blue wavelengths (`ior_rgb = [1.474, 1.480, 1.488]`).
+#[inline]
 pub fn refract_chromatic_rgb(
     pt: Vec2,
     normal_3d: Vec3,
     thickness: f32,
     ior_rgb: [f32; 3],
 ) -> [Vec2; 3] {
+    if normal_3d.x == 0.0 && normal_3d.y == 0.0 {
+        return [pt, pt, pt];
+    }
     [
         refract_ray_snell_3d(pt, normal_3d, thickness, ior_rgb[0]),
         refract_ray_snell_3d(pt, normal_3d, thickness, ior_rgb[1]),
@@ -168,6 +173,7 @@ pub fn refract_chromatic_rgb(
 
 /// Evaluates the physical Schlick-Fresnel fifth-power reflectance `F(cos_theta) = F0 + (1 - F0) * (1 - cos_theta)^5`
 /// combined with 3D point-light Blinn-Phong specular proximity glint.
+#[inline]
 pub fn evaluate_schlick_fresnel_and_blinn_phong(
     vertex_pos: Vec2,
     normal_3d: Vec3,
@@ -187,14 +193,12 @@ pub fn evaluate_schlick_fresnel_and_blinn_phong(
         return schlick_fresnel.clamp(0.0, 1.0);
     };
     let delta = c_pos - vertex_pos;
-    let dist_sq = delta.length_squared();
     let r_prox = proximity_radius.max(1.0);
-    let atten = 1.0 / (1.0 + dist_sq / (r_prox * r_prox));
-    let z_l = r_prox * 0.5;
-    let light_dir = vec3(delta.x, delta.y, z_l).normalize_or(Vec3::Z);
+    let atten = 1.0 / (1.0 + delta.length_squared() / (r_prox * r_prox));
+    let light_dir = vec3(delta.x, delta.y, r_prox * 0.5).normalize_or(Vec3::Z);
     let half_vec = (light_dir + Vec3::Z).normalize_or(Vec3::Z);
     let n_dot_l = (n.x * light_dir.x + n.y * light_dir.y).clamp(0.0, 1.0);
-    let spec_blinn = n.dot(half_vec).clamp(0.0, 1.0).powi(8) * (1.0 - cos_theta);
+    let spec_blinn = n.dot(half_vec).clamp(0.0, 1.0).powi(8) * one_minus_cos;
     (atten * (schlick_fresnel * (0.5 + 0.5 * n_dot_l) + spec_blinn)).clamp(0.0, 1.0)
 }
 
@@ -208,9 +212,9 @@ pub struct GlassSurfaceSample {
     pub normal_3d: Vec3,
     /// Wavelength-dispersed 2D background sample coordinates `[p_red, p_green, p_blue]` from [`refract_chromatic_rgb`].
     pub refracted_rgb_pts: [Vec2; 3],
-    /// Normalized circular-arc convex dome elevation `sqrt(1 - (1 - s)^2)` in `0.0..=1.0`, where `s = clamp(-d / bevel_width_pt, 0.0, 1.0)`.
+    /// Normalized circular-arc convex dome elevation `sqrt(1 - (1 - s)^2)` in `0.0..=1.0`.
     pub dome_elevation: f32,
-    /// Directional top-left key-light cosine `max(N · L_key, 0.0)` in `0.0..=1.0` with `L_key = normalize(-1, -1, 1)`.
+    /// Directional top-left key-light cosine `max(N · L_key, 0.0)` in `0.0..=1.0`.
     pub key_illumination: f32,
     /// Combined fifth-power Schlick-Fresnel perimeter reflectance, Blinn-Phong key specular rim, and cursor proximity glint (`0.0..=1.0`).
     pub fresnel_specular: f32,
@@ -260,12 +264,16 @@ pub fn evaluate_glass_surface_sample(
         params.ior_dispersion_rgb,
     );
 
-    let inv_sqrt3 = 1.0 / 3.0f32.sqrt();
-    let key_light = vec3(-inv_sqrt3, -inv_sqrt3, inv_sqrt3);
+    const INV_SQRT3: f32 = 0.577_350_26;
+    let key_light = vec3(-INV_SQRT3, -INV_SQRT3, INV_SQRT3);
     let key_illumination = normal_3d.dot(key_light).clamp(0.0, 1.0);
-    let half_key = (key_light + Vec3::Z).normalize_or(Vec3::Z);
     let bevel_t = (1.0 - normal_3d.z.clamp(0.0, 1.0)).clamp(0.0, 1.0);
-    let key_blinn = normal_3d.dot(half_key).clamp(0.0, 1.0).powi(16) * bevel_t;
+    let key_blinn = if bevel_t <= 1e-6 {
+        0.0
+    } else {
+        let half_key = (key_light + Vec3::Z).normalize_or(Vec3::Z);
+        normal_3d.dot(half_key).clamp(0.0, 1.0).powi(16) * bevel_t
+    };
     let sharp_rim = (1.0 - (s * 4.0).clamp(0.0, 1.0)).powi(2);
     let prox_fresnel = evaluate_schlick_fresnel_and_blinn_phong(
         pt,

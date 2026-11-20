@@ -62,3 +62,16 @@
    - `tc_bevel_refraction_vanishes_on_plateau_and_peaks_at_rim`
    - `tc_bipolar_glare_produces_primary_and_opposite_caustic_lobes`
    - `tc_cie_lch_roundtrip_and_dielectric_pixel_composition`
+
+---
+
+## 4. Energy Efficiency, Fast-Path Algebraic Specialization & Compactness Invariants (`REQ-VITREA-07`)
+
+1. **Zero Redundant Transcendentals & Algebraic Fast Paths (`REQ-VITREA-07.1`):**
+   - `dome_normal_3d_from_sdf` short-circuits to `Vec3::Z` on the flat interior plateau (`-sample.distance >= bevel_width`) without trigonometric or normalization calls.
+   - `refract_chromatic_rgb` short-circuits to `[pt, pt, pt]` when `normal_3d == Vec3::Z`.
+   - `snell_bevel_edge_factor` reuses `sin_i = x_r^p` directly in Snell's law (`sin_t = sin_i / eta`) instead of recomputing `theta_i.sin()`, and specializes common exponents (`0.5 -> sqrt`, `1.0 -> identity`, `2.0 -> square`, `5.0 -> powi(5)`).
+   - `compose_dielectric_lch_pixel` short-circuits CIE D65 LCH forward/inverse transforms when both Fresnel and glare mix weights are zero.
+   - `sdf_curved_stadium_arc_sample` computes its distance and analytical outward unit gradient from a single centerline arc projection (`1` projection instead of `5` finite-difference evaluations).
+2. **Crate-Wide Compactness Budget (`REQ-VITREA-07.2`):**
+   - Total effective statement lines of code (`eSLOC`, excluding blank lines, comments, attributes, and standalone closing braces) across all 5 production files in `src/` SHALL remain strictly below `600` total eSLOC, with every individual `.rs` file strictly below `260` eSLOC (`tc_vitrea_07_energy_efficient_fast_paths_and_compact_codebase_budget`).

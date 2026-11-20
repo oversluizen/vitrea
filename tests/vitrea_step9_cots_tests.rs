@@ -161,3 +161,49 @@ fn tc_cie_lch_roundtrip_and_dielectric_pixel_composition() {
     let sh_far = exponential_sdf_attenuation(25.0, &params, 0.5);
     assert!(sh_near > sh_far && sh_far > 0.0);
 }
+
+#[test]
+fn tc_vitrea_07_energy_efficient_fast_paths_and_compact_codebase_budget() {
+    let count_esloc = |src: &str| -> usize {
+        src.lines()
+            .map(str::trim)
+            .filter(|l| {
+                !l.is_empty()
+                    && !l.starts_with("//")
+                    && !l.starts_with('#')
+                    && !matches!(*l, "{" | "}" | "};" | "});" | "];" | ")" | ");")
+            })
+            .count()
+    };
+    let files = [
+        ("src/lib.rs", include_str!("../src/lib.rs")),
+        ("src/sdf.rs", include_str!("../src/sdf.rs")),
+        ("src/optics.rs", include_str!("../src/optics.rs")),
+        (
+            "src/optics_step9.rs",
+            include_str!("../src/optics_step9.rs"),
+        ),
+        ("src/kinematics.rs", include_str!("../src/kinematics.rs")),
+    ];
+    let mut total_src_esloc = 0usize;
+    for (name, src) in files {
+        let esloc = count_esloc(src);
+        assert!(
+            esloc < 260,
+            "REQ-VITREA-07.2 violation: `{name}` must stay < 260 eSLOC for compact readability, got {esloc}"
+        );
+        total_src_esloc += esloc;
+    }
+    assert!(
+        total_src_esloc < 600,
+        "REQ-VITREA-07.2 violation: total production src/ eSLOC must be < 600 for compact maintainability, got {total_src_esloc}"
+    );
+
+    // Verify both capsule and stadium arc SDFs use single-pass analytical gradients instead of 5x finite differences
+    let sdf_src = include_str!("../src/sdf.rs");
+    assert!(
+        !sdf_src.contains("raw_capsule_dist(pt + vec2(eps")
+            && !sdf_src.contains("raw_curved_stadium_arc_dist(pt + vec2(eps"),
+        "REQ-VITREA-07.1 violation: capsule and stadium arc SDFs must use single-pass analytical gradients instead of 5x finite differences"
+    );
+}
