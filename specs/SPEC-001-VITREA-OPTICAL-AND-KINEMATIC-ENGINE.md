@@ -1,0 +1,44 @@
+# SPEC-001: `vitrea` UI-Agnostic 2D/3D Liquid Glass Optical & Kinematic Math Engine (`v0.1.0`)
+
+| Attribute | Specification Value |
+| :--- | :--- |
+| **Document ID** | SPEC-001 |
+| **Document Title** | `vitrea` UI-Agnostic 2D/3D Liquid Glass Optical & Kinematic Math Engine |
+| **Status** | Accepted / Normative |
+| **Target Host** | Standalone crate `vitrea` (`D:\Programmeren\vitrea`, Rust 1.80+) |
+| **Normative Standards** | `GL-1015` (De Verankeringswet), ISO/IEC/IEEE 42010:2011 (Model-Controller Purity), `SPEC-016` (`egui-macview`) |
+
+---
+
+## 1. Architectural & Purity Invariants (`REQ-VITREA-00`)
+
+1. **Zero UI-Framework Coupling & Zero Dependency Bloat (`REQ-VITREA-00.1`):**
+   - `vitrea` depends **exclusively** on `glam` and `serde`.
+   - `vitrea` SHALL NOT contain widget-specific structs (`RosetteOpticalScene`, `RosetteCushionSpec`, `render_rosette_liquid_glass_rgba`), dark/light-mode branches (`is_light_mode`), or hardcoded UI color literals (`0.895`, `0.215`, `0.955`).
+2. **Code Quality Gates (`REQ-VITREA-00.2`):**
+   - `#![forbid(unsafe_code, dead_code)]`, `#![deny(missing_docs)]`.
+   - Every source file SHALL remain strictly below `< 400` eSLOC and `< 599` physical lines with zero single-line semicolon cramming.
+
+---
+
+## 2. Universal 2.5D Per-Pixel Surface Evaluator (`GlassSurfaceSample` & `evaluate_glass_surface_sample`, `REQ-VITREA-05`)
+
+1. **Public Types & Signature (`REQ-VITREA-05.1`):**
+   - Exposed in `vitrea::optics` and re-exported at the crate root `vitrea`:
+     - `pub struct GlassSurfaceSample { pub coverage: f32, pub normal_3d: Vec3, pub refracted_rgb_pts: [Vec2; 3], pub dome_elevation: f32, pub key_illumination: f32, pub fresnel_specular: f32 }`
+     - `pub fn evaluate_glass_surface_sample(pt: Vec2, sample: SdfSample2d, params: &LiquidGlassOpticalParams, cursor_pos: Option<Vec2>, proximity_radius: f32) -> GlassSurfaceSample`
+2. **Mathematical Invariants (`REQ-VITREA-05.2`):**
+   - **Boundary Coverage:** `coverage = ((1.0 - sample.distance) / 2.0).clamp(0.0, 1.0)` (`distance <= -1.0 -> 1.0`, `distance == 0.0 -> 0.5`, `distance >= 1.0 -> 0.0`).
+   - **Normalized Bevel Progress & Circular Dome Elevation:**
+     - `s = (-sample.distance / params.bevel_width_pt.max(1e-4)).clamp(0.0, 1.0)`
+     - `dome_elevation = (1.0 - (1.0 - s).powi(2)).max(0.0).sqrt()` in `[0.0, 1.0]` (`0.0` on exterior/boundary `d >= 0.0`, monotonically increasing across the bevel `[-bevel_width_pt, 0.0]`, and `1.0` on the interior plateau `d <= -bevel_width_pt`).
+   - **3D Unit Normal & Chromatic Snellius Refraction:**
+     - `normal_3d = dome_normal_3d_from_sdf(sample, params.bevel_width_pt)` with `||normal_3d||_2 = 1.0`.
+     - `refracted_rgb_pts = refract_chromatic_rgb(pt, normal_3d, params.dome_thickness_pt, params.ior_dispersion_rgb)`:
+       - On the curved bevel (`-bevel_width_pt < d < 0.0`), wavelength dispersion satisfies `||p_B - pt||_2 > ||p_G - pt||_2 > ||p_R - pt||_2 > 0.0`.
+       - On the flat interior plateau (`d <= -bevel_width_pt`, where `normal_3d == Vec3::Z`), shift is identically zero (`p_R == pt`, `p_G == pt`, `p_B == pt`).
+   - **Directional Key Light & Dielectric Rim Specular:**
+     - `L_key = normalize(-1.0, -1.0, 1.0)`, `key_illumination = normal_3d.dot(L_key).clamp(0.0, 1.0)`.
+     - `fresnel_specular` combines the outer rim pulse `(1.0 - (s * 4.0).clamp(0.0, 1.0)).powi(2) * (0.25 + 0.75 * key_illumination)`, the Blinn-Phong half-vector reflection `(normal_3d.dot(H_key)).clamp(0.0, 1.0).powi(16) * (1.0 - normal_3d.z.clamp(0.0, 1.0))`, and `0.5 * evaluate_schlick_fresnel_and_blinn_phong(pt, normal_3d, cursor_pos, proximity_radius, params.ior_glass)`, clamped to `[0.0, 1.0]`.
+   - **Universal Shape-Family Generalization (`REQ-VITREA-05.3`):**
+     - Works identically across all 4 SDF primitive families (`sdf_rounded_capsule_sample`, `sdf_annular_rounded_sector_sample`, `sdf_curved_stadium_arc_sample`, `sdf_closed_polyline_sample`).

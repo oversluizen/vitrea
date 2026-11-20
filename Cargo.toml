@@ -11,7 +11,7 @@ repository = "https://github.com/oversluizen/vitrea"
 documentation = "https://docs.rs/vitrea"
 keywords = ["sdf", "optics", "refraction", "liquid-glass", "math"]
 categories = ["graphics", "mathematics", "simulation"]
-exclude = ["tests/**"]
+exclude = ["tests/**", "specs/**"]
 
 [package.metadata.docs.rs]
 all-features = true

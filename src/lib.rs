@@ -107,8 +107,8 @@ pub mod sdf;
 pub use glam::{Vec2 as GlamVec2, Vec3 as GlamVec3};
 pub use kinematics::{deform_viscous_droplet_point, DualSpringMorphController};
 pub use optics::{
-    dome_normal_3d_from_sdf, evaluate_schlick_fresnel_and_blinn_phong, refract_chromatic_rgb, refract_ray_snell_3d,
-    LiquidGlassOpticalParams,
+    dome_normal_3d_from_sdf, evaluate_glass_surface_sample, evaluate_schlick_fresnel_and_blinn_phong, refract_chromatic_rgb,
+    refract_ray_snell_3d, GlassSurfaceSample, LiquidGlassOpticalParams,
 };
 pub use sdf::{
     sdf_annular_rounded_sector_sample, sdf_closed_polyline_sample, sdf_curved_stadium_arc_sample, sdf_rounded_capsule_sample,

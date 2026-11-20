@@ -5,9 +5,11 @@
 use glam::{vec2, vec3, Vec2};
 use proptest::prelude::*;
 use vitrea::{
-    deform_viscous_droplet_point, dome_normal_3d_from_sdf, evaluate_schlick_fresnel_and_blinn_phong, refract_chromatic_rgb,
-    refract_ray_snell_3d, sdf_annular_rounded_sector_sample, sdf_closed_polyline_sample, sdf_curved_stadium_arc_sample,
+    deform_viscous_droplet_point, dome_normal_3d_from_sdf, evaluate_glass_surface_sample,
+    evaluate_schlick_fresnel_and_blinn_phong, refract_chromatic_rgb, refract_ray_snell_3d,
+    sdf_annular_rounded_sector_sample, sdf_closed_polyline_sample, sdf_curved_stadium_arc_sample,
     sdf_rounded_capsule_sample, sdf_smooth_union_with_grad, tessellate_meniscus_bridge,
+    GlassSurfaceSample, LiquidGlassOpticalParams, SdfSample2d,
 };
 
 #[test]
@@ -111,7 +113,7 @@ fn tc_vitrea_04_crates_io_metadata_readme_licenses_and_doctest_readiness() {
         "keywords =",
         "categories =",
         "rust-version =",
-        "exclude = [\"tests/**\"]",
+        "exclude = [\"tests/**\"",
         "[package.metadata.docs.rs]",
         "broken_intra_doc_links = \"deny\"",
     ] {
@@ -147,6 +149,151 @@ fn tc_vitrea_04_crates_io_metadata_readme_licenses_and_doctest_readiness() {
     }
 }
 
+#[test]
+fn tc_vitrea_05_evaluate_glass_surface_sample_all_4_sdf_families_and_mc_purity() {
+    let optics_src = include_str!("../src/optics.rs");
+    let lib_src = include_str!("../src/lib.rs");
+    for forbidden in [
+        "RosetteOpticalScene",
+        "RosetteCushionSpec",
+        "render_rosette_liquid_glass_rgba",
+        "is_light_mode",
+        "0.895",
+        "0.215",
+        "0.955",
+    ] {
+        assert!(
+            !optics_src.contains(forbidden) && !lib_src.contains(forbidden),
+            "MC Purity violation: `vitrea` must not contain widget/UI token `{forbidden}`"
+        );
+    }
+
+    let params = LiquidGlassOpticalParams::default();
+    let cursor = Some(vec2(140.0, 90.0));
+
+    // Verify coverage boundary semantics at d = -1.0, 0.0, +1.0
+    let cov_in = evaluate_glass_surface_sample(
+        vec2(0.0, 0.0),
+        SdfSample2d { distance: -1.0, gradient: vec2(1.0, 0.0) },
+        &params,
+        cursor,
+        72.0,
+    );
+    let cov_edge = evaluate_glass_surface_sample(
+        vec2(0.0, 0.0),
+        SdfSample2d { distance: 0.0, gradient: vec2(1.0, 0.0) },
+        &params,
+        cursor,
+        72.0,
+    );
+    let cov_out = evaluate_glass_surface_sample(
+        vec2(0.0, 0.0),
+        SdfSample2d { distance: 1.0, gradient: vec2(1.0, 0.0) },
+        &params,
+        cursor,
+        72.0,
+    );
+    assert!((cov_in.coverage - 1.0).abs() < 1e-5);
+    assert!((cov_edge.coverage - 0.5).abs() < 1e-5 && cov_edge.dome_elevation.abs() < 1e-5);
+    assert!(cov_out.coverage.abs() < 1e-5 && cov_out.dome_elevation.abs() < 1e-5);
+
+    // Closed letter/oval polyline contour for Family 4
+    let contour: Vec<Vec2> = (0..32)
+        .map(|i| {
+            let a = (i as f32 / 32.0) * std::f32::consts::TAU;
+            vec2(100.0 + 40.0 * a.cos(), 100.0 + 40.0 * a.sin())
+        })
+        .collect();
+
+    // For all 4 SDF primitive families, evaluate:
+    // (a) a point on the curved inner bevel (-bevel_width < d < -0.5)
+    // (b) a point deep on the flat interior plateau (d <= -bevel_width)
+    let families: [(&str, Vec2, SdfSample2d, Vec2, SdfSample2d); 4] = [
+        (
+            "capsule",
+            vec2(137.0, 100.0),
+            sdf_rounded_capsule_sample(vec2(137.0, 100.0), vec2(100.0, 100.0), vec2(40.0, 20.0), 12.0),
+            vec2(100.0, 100.0),
+            sdf_rounded_capsule_sample(vec2(100.0, 100.0), vec2(100.0, 100.0), vec2(40.0, 20.0), 12.0),
+        ),
+        (
+            "annular_sector",
+            vec2(100.0, 25.0),
+            sdf_annular_rounded_sector_sample(vec2(100.0, 25.0), vec2(100.0, 100.0), (30.0, 78.0), (-90.0, 25.0), 6.0),
+            vec2(100.0, 46.0),
+            sdf_annular_rounded_sector_sample(vec2(100.0, 46.0), vec2(100.0, 100.0), (30.0, 78.0), (-90.0, 25.0), 6.0),
+        ),
+        (
+            "curved_stadium_arc",
+            vec2(100.0, 18.0),
+            sdf_curved_stadium_arc_sample(vec2(100.0, 18.0), vec2(100.0, 100.0), (64.0, 84.0), (-125.0, -55.0)),
+            vec2(100.0, 26.0),
+            sdf_curved_stadium_arc_sample(vec2(100.0, 26.0), vec2(100.0, 100.0), (64.0, 84.0), (-125.0, -55.0)),
+        ),
+        (
+            "closed_polyline",
+            vec2(137.0, 100.0),
+            sdf_closed_polyline_sample(vec2(137.0, 100.0), &contour),
+            vec2(100.0, 100.0),
+            sdf_closed_polyline_sample(vec2(100.0, 100.0), &contour),
+        ),
+    ];
+
+    for (name, pt_bevel, sdf_bevel, pt_plateau, sdf_plateau) in families {
+        assert!(
+            sdf_bevel.distance < -0.2 && sdf_bevel.distance > -params.bevel_width_pt,
+            "{name}: bevel point must lie in (-bevel_width, -0.2), got {}",
+            sdf_bevel.distance
+        );
+        assert!(
+            sdf_plateau.distance <= -params.bevel_width_pt,
+            "{name}: plateau point must lie at <= -bevel_width, got {}",
+            sdf_plateau.distance
+        );
+
+        let gs_bevel: GlassSurfaceSample = evaluate_glass_surface_sample(pt_bevel, sdf_bevel, &params, cursor, 72.0);
+        let gs_plateau: GlassSurfaceSample = evaluate_glass_surface_sample(pt_plateau, sdf_plateau, &params, cursor, 72.0);
+
+        // 1. Unit normal invariant
+        assert!((gs_bevel.normal_3d.length() - 1.0).abs() < 1e-4, "{name}: bevel normal not unit");
+        assert!((gs_plateau.normal_3d - vec3(0.0, 0.0, 1.0)).length() < 1e-4, "{name}: plateau normal must be +Z");
+
+        // 2. Monotone dome elevation invariant (0 < bevel < plateau == 1.0)
+        assert!(
+            gs_bevel.dome_elevation > 0.05 && gs_bevel.dome_elevation < 0.99,
+            "{name}: bevel dome_elevation out of range: {}",
+            gs_bevel.dome_elevation
+        );
+        assert!(
+            (gs_plateau.dome_elevation - 1.0).abs() < 1e-5,
+            "{name}: plateau dome_elevation must equal 1.0, got {}",
+            gs_plateau.dome_elevation
+        );
+
+        // 3. Chromatic dispersion on bevel vs zero shift on plateau
+        let [br, bg, bb] = gs_bevel.refracted_rgb_pts;
+        let sr = (br - pt_bevel).length();
+        let sg = (bg - pt_bevel).length();
+        let sb = (bb - pt_bevel).length();
+        assert!(
+            sb > sg && sg > sr && sr > 0.05,
+            "{name}: bevel chromatic dispersion must satisfy ||p_B - p|| > ||p_G - p|| > ||p_R - p|| > 0 (got R={sr}, G={sg}, B={sb})"
+        );
+
+        let [pr, pg, pb] = gs_plateau.refracted_rgb_pts;
+        assert!(
+            (pr - pt_plateau).length() < 1e-5 && (pg - pt_plateau).length() < 1e-5 && (pb - pt_plateau).length() < 1e-5,
+            "{name}: flat interior plateau must produce zero refraction shift, got {:?}",
+            gs_plateau.refracted_rgb_pts
+        );
+
+        // 4. Key illumination & fresnel specular bounds
+        assert!((0.0..=1.0).contains(&gs_bevel.key_illumination));
+        assert!((0.0..=1.0).contains(&gs_bevel.fresnel_specular));
+        assert!(gs_bevel.fresnel_specular > gs_plateau.fresnel_specular);
+    }
+}
+
 proptest! {
     #[test]
     fn prop_vitrea_unit_normal_and_jacobian_area_conservation(
@@ -169,5 +316,19 @@ proptest! {
         let py1 = deform_viscous_droplet_point(vec2(0.0, 1.0), c, vel, 28.0, 0.0, (0.125, 0.0625)) - p0;
         let det_j = px1.x * py1.y - px1.y * py1.x;
         prop_assert!((det_j - 1.0).abs() < 1e-4, "Area-preserving Jacobian det(J) must equal 1.0, got {det_j}");
+
+        let params = LiquidGlassOpticalParams::default();
+        let gs = evaluate_glass_surface_sample(vec2(px, py), s_u, &params, Some(vec2(20.0, -20.0)), 64.0);
+        prop_assert!((0.0..=1.0).contains(&gs.coverage));
+        prop_assert!((0.0..=1.0).contains(&gs.dome_elevation));
+        prop_assert!((0.0..=1.0).contains(&gs.key_illumination));
+        prop_assert!((0.0..=1.0).contains(&gs.fresnel_specular));
+        prop_assert!((gs.normal_3d.length() - 1.0).abs() < 1e-3);
+        if s_u.distance <= -params.bevel_width_pt {
+            prop_assert!((gs.dome_elevation - 1.0).abs() < 1e-4);
+            for refr_pt in gs.refracted_rgb_pts {
+                prop_assert!((refr_pt - vec2(px, py)).length() < 1e-4);
+            }
+        }
     }
 }

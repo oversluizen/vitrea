@@ -126,3 +126,72 @@ pub fn evaluate_schlick_fresnel_and_blinn_phong(
     let spec_blinn = n.dot(half_vec).clamp(0.0, 1.0).powi(8) * (1.0 - cos_theta);
     (atten * (schlick_fresnel * (0.5 + 0.5 * n_dot_l) + spec_blinn)).clamp(0.0, 1.0)
 }
+
+/// Dimensionless, shape-agnostic 2.5D optical surface evaluation for a single pixel (`pt`)
+/// on any 2D [`SdfSample2d`] contour (capsules, annular pebbles, stadium arcs, spheres, or glyph paths).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct GlassSurfaceSample {
+    /// Anti-aliased boundary coverage alpha (`0.0..=1.0`, smooth 1px transition across `sample.distance in [-1.0, +1.0]`).
+    pub coverage: f32,
+    /// Outward 3D unit dome surface normal `(nx, ny, nz)` from [`dome_normal_3d_from_sdf`].
+    pub normal_3d: Vec3,
+    /// Wavelength-dispersed 2D background sample coordinates `[p_red, p_green, p_blue]` from [`refract_chromatic_rgb`].
+    pub refracted_rgb_pts: [Vec2; 3],
+    /// Normalized circular-arc convex dome elevation `sqrt(1 - (1 - s)^2)` in `0.0..=1.0`, where `s = clamp(-d / bevel_width_pt, 0.0, 1.0)`.
+    pub dome_elevation: f32,
+    /// Directional top-left key-light cosine `max(N · L_key, 0.0)` in `0.0..=1.0` with `L_key = normalize(-1, -1, 1)`.
+    pub key_illumination: f32,
+    /// Combined fifth-power Schlick-Fresnel perimeter reflectance, Blinn-Phong key specular rim, and cursor proximity glint (`0.0..=1.0`).
+    pub fresnel_specular: f32,
+}
+
+/// Evaluates the universal, shape-agnostic 2.5D optical surface properties ([`GlassSurfaceSample`])
+/// at point `pt` for any [`SdfSample2d`] without UI-specific colors or appearance branches.
+///
+/// ## Example
+///
+/// ```
+/// use glam::vec2;
+/// use vitrea::{evaluate_glass_surface_sample, sdf_rounded_capsule_sample, LiquidGlassOpticalParams};
+///
+/// let params = LiquidGlassOpticalParams::default();
+/// let pt = vec2(137.0, 100.0);
+/// let sdf = sdf_rounded_capsule_sample(pt, vec2(100.0, 100.0), vec2(40.0, 20.0), 12.0);
+/// let surface = evaluate_glass_surface_sample(pt, sdf, &params, Some(vec2(148.0, 96.0)), 72.0);
+/// assert!((surface.normal_3d.length() - 1.0).abs() < 1e-4);
+/// assert!(surface.dome_elevation > 0.0 && surface.dome_elevation < 1.0);
+/// ```
+pub fn evaluate_glass_surface_sample(
+    pt: Vec2,
+    sample: SdfSample2d,
+    params: &LiquidGlassOpticalParams,
+    cursor_pos: Option<Vec2>,
+    proximity_radius: f32,
+) -> GlassSurfaceSample {
+    let coverage = ((1.0 - sample.distance) * 0.5).clamp(0.0, 1.0);
+    let bevel_w = params.bevel_width_pt.max(1e-4);
+    let s = ((-sample.distance) / bevel_w).clamp(0.0, 1.0);
+    let one_minus_s = 1.0 - s;
+    let dome_elevation = (1.0 - one_minus_s * one_minus_s).max(0.0).sqrt();
+    let normal_3d = dome_normal_3d_from_sdf(sample, bevel_w);
+    let refracted_rgb_pts = refract_chromatic_rgb(pt, normal_3d, params.dome_thickness_pt, params.ior_dispersion_rgb);
+
+    let inv_sqrt3 = 1.0 / 3.0f32.sqrt();
+    let key_light = vec3(-inv_sqrt3, -inv_sqrt3, inv_sqrt3);
+    let key_illumination = normal_3d.dot(key_light).clamp(0.0, 1.0);
+    let half_key = (key_light + Vec3::Z).normalize_or(Vec3::Z);
+    let bevel_t = (1.0 - normal_3d.z.clamp(0.0, 1.0)).clamp(0.0, 1.0);
+    let key_blinn = normal_3d.dot(half_key).clamp(0.0, 1.0).powi(16) * bevel_t;
+    let sharp_rim = (1.0 - (s * 4.0).clamp(0.0, 1.0)).powi(2);
+    let prox_fresnel = evaluate_schlick_fresnel_and_blinn_phong(pt, normal_3d, cursor_pos, proximity_radius, params.ior_glass);
+    let fresnel_specular = (sharp_rim * (0.25 + 0.75 * key_illumination) + key_blinn + prox_fresnel * 0.5).clamp(0.0, 1.0);
+
+    GlassSurfaceSample {
+        coverage,
+        normal_3d,
+        refracted_rgb_pts,
+        dome_elevation,
+        key_illumination,
+        fresnel_specular,
+    }
+}
