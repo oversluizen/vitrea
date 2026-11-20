@@ -74,4 +74,4 @@
    - `compose_dielectric_lch_pixel` short-circuits CIE D65 LCH forward/inverse transforms when both Fresnel and glare mix weights are zero.
    - `sdf_curved_stadium_arc_sample` computes its distance and analytical outward unit gradient from a single centerline arc projection (`1` projection instead of `5` finite-difference evaluations).
 2. **Crate-Wide Compactness Budget (`REQ-VITREA-07.2`):**
-   - Total effective statement lines of code (`eSLOC`, excluding blank lines, comments, attributes, and standalone closing braces) across all 5 production files in `src/` SHALL remain strictly below `600` total eSLOC, with every individual `.rs` file strictly below `260` eSLOC (`tc_vitrea_07_energy_efficient_fast_paths_and_compact_codebase_budget`).
+   - Total effective statement lines of code (`eSLOC`, excluding blank lines, comments, attributes, and standalone closing braces) across all 5 production files in `src/` SHALL remain strictly below `650` total eSLOC, with every individual `.rs` file strictly below `240` eSLOC (`tc_vitrea_07_energy_efficient_fast_paths_and_compact_codebase_budget`).

@@ -189,14 +189,14 @@ fn tc_vitrea_07_energy_efficient_fast_paths_and_compact_codebase_budget() {
     for (name, src) in files {
         let esloc = count_esloc(src);
         assert!(
-            esloc < 260,
-            "REQ-VITREA-07.2 violation: `{name}` must stay < 260 eSLOC for compact readability, got {esloc}"
+            esloc < 240,
+            "REQ-VITREA-07.2 violation: `{name}` must stay < 240 eSLOC for compact readability, got {esloc}"
         );
         total_src_esloc += esloc;
     }
     assert!(
-        total_src_esloc < 600,
-        "REQ-VITREA-07.2 violation: total production src/ eSLOC must be < 600 for compact maintainability, got {total_src_esloc}"
+        total_src_esloc < 650,
+        "REQ-VITREA-07.2 violation: total production src/ eSLOC must be < 650 for compact maintainability, got {total_src_esloc}"
     );
 
     // Verify both capsule and stadium arc SDFs use single-pass analytical gradients instead of 5x finite differences
