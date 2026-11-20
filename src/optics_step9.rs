@@ -27,23 +27,10 @@ use crate::sdf::SdfSample2d;
 use glam::Vec2;
 
 const EPSILON_MIN: f32 = 1e-4;
-const FULL_TURN_DEG: f32 = 360.0;
-const LCH_MAX_LIGHTNESS: f32 = 100.0;
-const SRGB_LINEAR_CUTOFF: f32 = 0.04045;
-const SRGB_GAMMA_CUTOFF: f32 = 0.003_130_8;
-const SRGB_LOW_SLOPE: f32 = 12.92;
-const SRGB_ALPHA_OFFSET: f32 = 0.055;
-const SRGB_ALPHA_SCALE: f32 = 1.055;
-const SRGB_GAMMA: f32 = 2.4;
-const D65_WHITE_X: f32 = 0.950_47;
-const D65_WHITE_Y: f32 = 1.000_00;
-const D65_WHITE_Z: f32 = 1.088_83;
-const CIE_LAB_EPSILON: f32 = 0.008_856;
-const CIE_LAB_KAPPA: f32 = 903.3;
-const CIE_LAB_L_SCALE: f32 = 116.0;
-const CIE_LAB_L_OFFSET: f32 = 16.0;
-const CIE_LAB_A_SCALE: f32 = 500.0;
-const CIE_LAB_B_SCALE: f32 = 200.0;
+const LCH_MAX_L: f32 = 100.0;
+const D65_WHITE: [f32; 3] = [0.950_47, 1.000_00, 1.088_83];
+const LAB_EPS: f32 = 0.008_856;
+const LAB_KAPPA: f32 = 903.3;
 
 #[inline]
 fn fast_pow_nonneg(base: f32, exp: f32) -> f32 {
@@ -175,55 +162,53 @@ pub fn exponential_sdf_attenuation(
 pub fn srgb_to_cie_lch(rgb: [f32; 3]) -> [f32; 3] {
     let lin = rgb.map(|c| {
         let v = c.clamp(0.0, 1.0);
-        if v <= SRGB_LINEAR_CUTOFF {
-            v / SRGB_LOW_SLOPE
+        if v <= 0.04045 {
+            v / 12.92
         } else {
-            ((v + SRGB_ALPHA_OFFSET) / SRGB_ALPHA_SCALE).powf(SRGB_GAMMA)
+            ((v + 0.055) / 1.055).powf(2.4)
         }
     });
-    let x = (0.412_456_4 * lin[0] + 0.357_576_1 * lin[1] + 0.180_437_5 * lin[2]) / D65_WHITE_X;
-    let y = (0.212_672_9 * lin[0] + 0.715_152_2 * lin[1] + 0.072_175 * lin[2]) / D65_WHITE_Y;
-    let z = (0.019_333_9 * lin[0] + 0.119_192 * lin[1] + 0.950_304_1 * lin[2]) / D65_WHITE_Z;
+    let x = (0.412_456_4 * lin[0] + 0.357_576_1 * lin[1] + 0.180_437_5 * lin[2]) / D65_WHITE[0];
+    let y = (0.212_672_9 * lin[0] + 0.715_152_2 * lin[1] + 0.072_175 * lin[2]) / D65_WHITE[1];
+    let z = (0.019_333_9 * lin[0] + 0.119_192 * lin[1] + 0.950_304_1 * lin[2]) / D65_WHITE[2];
     let lab_f = |t: f32| {
-        if t > CIE_LAB_EPSILON {
+        if t > LAB_EPS {
             t.cbrt()
         } else {
-            (CIE_LAB_KAPPA * t + CIE_LAB_L_OFFSET) / CIE_LAB_L_SCALE
+            (LAB_KAPPA * t + 16.0) / 116.0
         }
     };
     let (fx, fy, fz) = (lab_f(x), lab_f(y), lab_f(z));
-    let l = (CIE_LAB_L_SCALE * fy - CIE_LAB_L_OFFSET).clamp(0.0, LCH_MAX_LIGHTNESS);
-    let a = CIE_LAB_A_SCALE * (fx - fy);
-    let b = CIE_LAB_B_SCALE * (fy - fz);
+    let l = (116.0 * fy - 16.0).clamp(0.0, LCH_MAX_L);
+    let (a, b) = (500.0 * (fx - fy), 200.0 * (fy - fz));
     let c = a.hypot(b);
     let h_deg = if c <= EPSILON_MIN {
         0.0
     } else {
-        b.atan2(a).to_degrees().rem_euclid(FULL_TURN_DEG)
+        b.atan2(a).to_degrees().rem_euclid(360.0)
     };
     [l, c, h_deg]
 }
 
 /// Converts CIE D65 LCH `[L, C, H_deg]` back to gamma-encoded sRGB `[r, g, b]` clamped to `0.0..=1.0`.
 pub fn cie_lch_to_srgb(lch: [f32; 3]) -> [f32; 3] {
-    let l = lch[0].clamp(0.0, LCH_MAX_LIGHTNESS);
+    let l = lch[0].clamp(0.0, LCH_MAX_L);
     let c = lch[1].max(0.0);
     let (sin_h, cos_h) = lch[2].to_radians().sin_cos();
-    let fy = (l + CIE_LAB_L_OFFSET) / CIE_LAB_L_SCALE;
-    let fx = (c * cos_h) / CIE_LAB_A_SCALE + fy;
-    let fz = fy - (c * sin_h) / CIE_LAB_B_SCALE;
-    let lab_finv = |u: f32| {
+    let fy = (l + 16.0) / 116.0;
+    let (fx, fz) = ((c * cos_h) / 500.0 + fy, fy - (c * sin_h) / 200.0);
+    let finv = |u: f32| {
         let u3 = u * u * u;
-        if u3 > CIE_LAB_EPSILON {
+        if u3 > LAB_EPS {
             u3
         } else {
-            ((CIE_LAB_L_SCALE * u - CIE_LAB_L_OFFSET) / CIE_LAB_KAPPA).max(0.0)
+            ((116.0 * u - 16.0) / LAB_KAPPA).max(0.0)
         }
     };
     let (x, y, z) = (
-        D65_WHITE_X * lab_finv(fx),
-        D65_WHITE_Y * lab_finv(fy),
-        D65_WHITE_Z * lab_finv(fz),
+        D65_WHITE[0] * finv(fx),
+        D65_WHITE[1] * finv(fy),
+        D65_WHITE[2] * finv(fz),
     );
     let lin_rgb = [
         3.240_454_2 * x - 1.537_138_5 * y - 0.498_531_4 * z,
@@ -232,10 +217,10 @@ pub fn cie_lch_to_srgb(lch: [f32; 3]) -> [f32; 3] {
     ];
     lin_rgb.map(|v_lin| {
         let v = v_lin.max(0.0);
-        let s = if v <= SRGB_GAMMA_CUTOFF {
-            SRGB_LOW_SLOPE * v
+        let s = if v <= 0.003_130_8 {
+            12.92 * v
         } else {
-            SRGB_ALPHA_SCALE * v.powf(1.0 / SRGB_GAMMA) - SRGB_ALPHA_OFFSET
+            1.055 * v.powf(1.0 / 2.4) - 0.055
         };
         s.clamp(0.0, 1.0)
     })
@@ -268,13 +253,13 @@ pub fn compose_dielectric_lch_pixel(
     let after_fresnel = if fresnel_mix > 1e-6 {
         let l_f =
             (l + params.fresnel_lch_lightness_boost * sample.fresnel_rim_factor * fresnel_gain)
-                .clamp(0.0, LCH_MAX_LIGHTNESS);
+                .clamp(0.0, LCH_MAX_L);
         mix_rgb(base_rgb, cie_lch_to_srgb([l_f, c, h]), fresnel_mix)
     } else {
         base_rgb
     };
     let final_rgb = if f_g > 1e-6 {
-        let l_c = (l + params.glare_lch_lightness_boost * f_g).clamp(0.0, LCH_MAX_LIGHTNESS);
+        let l_c = (l + params.glare_lch_lightness_boost * f_g).clamp(0.0, LCH_MAX_L);
         let c_c = (c + params.glare_lch_chroma_boost * f_g).max(0.0);
         mix_rgb(after_fresnel, cie_lch_to_srgb([l_c, c_c, h]), f_g)
     } else {
