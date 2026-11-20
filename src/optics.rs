@@ -1,5 +1,6 @@
 //! 3D Dome Normal, Exact 3D Vector Snellius Refraction (`glam::Vec3::refract`),
-//! Chromatic Dispersion, and Physical Schlick-Fresnel Optics (`vitrea::optics`).
+//! Parameterized Non-Linear Bevel Refraction, Bipolar Anisotropic Rim Glare,
+//! CIE D65 LCH Colorimetry, and Physical Schlick-Fresnel Optics (`vitrea::optics`).
 //!
 //! ## Example
 //!
@@ -18,11 +19,16 @@
 //! assert!((b - pt).length() > (g - pt).length() && (g - pt).length() > (r - pt).length());
 //! ```
 
+pub use crate::optics_step9::{
+    anisotropic_bipolar_rim_glare, cie_lch_to_srgb, compose_dielectric_lch_pixel,
+    exponential_sdf_attenuation, refract_bevel_chromatic_rgb, snell_bevel_edge_factor,
+    srgb_to_cie_lch,
+};
 use crate::sdf::SdfSample2d;
 use glam::{vec2, vec3, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
-/// Normative optical parameters for a 3D Liquid Glass lens (`ior_glass = 1.48`).
+/// Normative optical and colorimetric parameters for a 2.5D/3D Liquid Glass dielectric lens (`ior_glass = 1.48`).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct LiquidGlassOpticalParams {
     /// Refractive index of glass (`eta_glass = 1.48`).
@@ -39,6 +45,44 @@ pub struct LiquidGlassOpticalParams {
     pub vibrancy_chroma_boost: f32,
     /// Smooth-minimum meniscus merge radius in points (`6.0pt`).
     pub meniscus_merge_k_pt: f32,
+    /// Exponent `p` in the non-linear bevel incident angle profile `theta_I = asin(x_R^p)` (`2.0`).
+    pub bevel_angle_exponent: f32,
+    /// Multiplier on `dome_thickness_pt` for lateral bevel ray displacement (`1.4`).
+    pub refraction_depth_factor: f32,
+    /// Relative per-channel wavelength ratios `[N_R, N_G, N_B]` (`[0.98, 1.00, 1.02]`).
+    pub chromatic_channel_ratios: [f32; 3],
+    /// Chromatic dispersion amplification factor (`7.0`).
+    pub dispersion_gain: f32,
+    /// Exponent mapping normalized inward bevel depth to sharp-vs-blurred backdrop interpolation weight (`0.5`).
+    pub blur_transition_exponent: f32,
+    /// Fresnel geometric decay range relative to `bevel_width_pt` (`1.5`).
+    pub fresnel_range_ratio: f32,
+    /// Baseline rim offset inside the geometric Fresnel power curve (`0.20`).
+    pub fresnel_hardness: f32,
+    /// Dielectric geometric power-law falloff exponent (`5.0`).
+    pub fresnel_exponent: f32,
+    /// CIE `L*` lightness delta at full Fresnel rim reflectance (`20.0`).
+    pub fresnel_lch_lightness_boost: f32,
+    /// Blend weight for the CIE LCH Fresnel rim highlight (`0.70`).
+    pub fresnel_mix_gain: f32,
+    /// Primary directional light azimuth angle in radians (`-FRAC_PI_4`).
+    pub glare_angle_rad: f32,
+    /// Primary angular glare lobe amplitude (`1.2`).
+    pub glare_lobe_gain: f32,
+    /// Opposite farside caustic crescent amplitude ratio relative to the primary lobe (`0.80`).
+    pub glare_opposite_lobe_ratio: f32,
+    /// Angular concentration parameter controlling bipolar glare lobe sharpness (`0.50`).
+    pub glare_convergence: f32,
+    /// CIE `L*` lightness delta for anisotropic glare and opposite caustic crescent (`150.0`).
+    pub glare_lch_lightness_boost: f32,
+    /// CIE `C*` chroma delta for saturated caustic rim glow (`30.0`).
+    pub glare_lch_chroma_boost: f32,
+    /// Scaling factor applied to `tint_rgba[3]` when mixing material tint over the refracted backdrop (`0.80`).
+    pub base_tint_mix_scale: f32,
+    /// Exponential SDF shadow attenuation decay length in points (`12.5`).
+    pub shadow_decay_length_pt: f32,
+    /// Peak exponential SDF shadow attenuation opacity (`0.60`).
+    pub shadow_max_opacity: f32,
 }
 
 impl Default for LiquidGlassOpticalParams {
@@ -51,6 +95,25 @@ impl Default for LiquidGlassOpticalParams {
             dome_thickness_pt: 6.0,
             vibrancy_chroma_boost: 1.50,
             meniscus_merge_k_pt: 6.0,
+            bevel_angle_exponent: 2.0,
+            refraction_depth_factor: 1.4,
+            chromatic_channel_ratios: [0.98, 1.00, 1.02],
+            dispersion_gain: 7.0,
+            blur_transition_exponent: 0.5,
+            fresnel_range_ratio: 1.5,
+            fresnel_hardness: 0.20,
+            fresnel_exponent: 5.0,
+            fresnel_lch_lightness_boost: 20.0,
+            fresnel_mix_gain: 0.70,
+            glare_angle_rad: -std::f32::consts::FRAC_PI_4,
+            glare_lobe_gain: 1.2,
+            glare_opposite_lobe_ratio: 0.80,
+            glare_convergence: 0.50,
+            glare_lch_lightness_boost: 150.0,
+            glare_lch_chroma_boost: 30.0,
+            base_tint_mix_scale: 0.80,
+            shadow_decay_length_pt: 12.5,
+            shadow_max_opacity: 0.60,
         }
     }
 }
@@ -63,7 +126,11 @@ pub fn dome_normal_3d_from_sdf(sample: SdfSample2d, bevel_width: f32) -> Vec3 {
     let smooth = s * s * (3.0 - 2.0 * s);
     let theta = smooth * std::f32::consts::FRAC_PI_2;
     let g_len = sample.gradient.length();
-    let g = if g_len > 1e-6 { sample.gradient / g_len } else { Vec2::ZERO };
+    let g = if g_len > 1e-6 {
+        sample.gradient / g_len
+    } else {
+        Vec2::ZERO
+    };
     if g_len <= 1e-6 {
         return Vec3::Z;
     }
@@ -78,7 +145,6 @@ pub fn refract_ray_snell_3d(pt: Vec2, normal_3d: Vec3, thickness: f32, ior: f32)
     let incident = Vec3::NEG_Z;
     let transmitted = incident.refract(n, eta);
     if transmitted == Vec3::ZERO {
-        // Total Internal Reflection fallback
         let reflected = incident.reflect(n);
         return pt + vec2(reflected.x, reflected.y) * thickness;
     }
@@ -87,7 +153,12 @@ pub fn refract_ray_snell_3d(pt: Vec2, normal_3d: Vec3, thickness: f32, ior: f32)
 }
 
 /// Evaluates chromatic dispersion across Red, Green, and Blue wavelengths (`ior_rgb = [1.474, 1.480, 1.488]`).
-pub fn refract_chromatic_rgb(pt: Vec2, normal_3d: Vec3, thickness: f32, ior_rgb: [f32; 3]) -> [Vec2; 3] {
+pub fn refract_chromatic_rgb(
+    pt: Vec2,
+    normal_3d: Vec3,
+    thickness: f32,
+    ior_rgb: [f32; 3],
+) -> [Vec2; 3] {
     [
         refract_ray_snell_3d(pt, normal_3d, thickness, ior_rgb[0]),
         refract_ray_snell_3d(pt, normal_3d, thickness, ior_rgb[1]),
@@ -143,6 +214,14 @@ pub struct GlassSurfaceSample {
     pub key_illumination: f32,
     /// Combined fifth-power Schlick-Fresnel perimeter reflectance, Blinn-Phong key specular rim, and cursor proximity glint (`0.0..=1.0`).
     pub fresnel_specular: f32,
+    /// Non-linear Snellius bevel edge refraction factor `f_edge` from [`snell_bevel_edge_factor`].
+    pub edge_refraction_factor: f32,
+    /// Sharp-to-blurred backdrop interpolation weight `h_blur` in `0.0..=1.0` from [`refract_bevel_chromatic_rgb`].
+    pub blur_mix_weight: f32,
+    /// Parameterized geometric Fresnel rim falloff factor `f_fresnel` in `0.0..=1.0` from [`anisotropic_bipolar_rim_glare`].
+    pub fresnel_rim_factor: f32,
+    /// Double-frequency bipolar anisotropic glare and opposite caustic factor `f_glare` in `0.0..=1.0` from [`anisotropic_bipolar_rim_glare`].
+    pub bipolar_glare_factor: f32,
 }
 
 /// Evaluates the universal, shape-agnostic 2.5D optical surface properties ([`GlassSurfaceSample`])
@@ -174,7 +253,12 @@ pub fn evaluate_glass_surface_sample(
     let one_minus_s = 1.0 - s;
     let dome_elevation = (1.0 - one_minus_s * one_minus_s).max(0.0).sqrt();
     let normal_3d = dome_normal_3d_from_sdf(sample, bevel_w);
-    let refracted_rgb_pts = refract_chromatic_rgb(pt, normal_3d, params.dome_thickness_pt, params.ior_dispersion_rgb);
+    let refracted_rgb_pts = refract_chromatic_rgb(
+        pt,
+        normal_3d,
+        params.dome_thickness_pt,
+        params.ior_dispersion_rgb,
+    );
 
     let inv_sqrt3 = 1.0 / 3.0f32.sqrt();
     let key_light = vec3(-inv_sqrt3, -inv_sqrt3, inv_sqrt3);
@@ -183,8 +267,20 @@ pub fn evaluate_glass_surface_sample(
     let bevel_t = (1.0 - normal_3d.z.clamp(0.0, 1.0)).clamp(0.0, 1.0);
     let key_blinn = normal_3d.dot(half_key).clamp(0.0, 1.0).powi(16) * bevel_t;
     let sharp_rim = (1.0 - (s * 4.0).clamp(0.0, 1.0)).powi(2);
-    let prox_fresnel = evaluate_schlick_fresnel_and_blinn_phong(pt, normal_3d, cursor_pos, proximity_radius, params.ior_glass);
-    let fresnel_specular = (sharp_rim * (0.25 + 0.75 * key_illumination) + key_blinn + prox_fresnel * 0.5).clamp(0.0, 1.0);
+    let prox_fresnel = evaluate_schlick_fresnel_and_blinn_phong(
+        pt,
+        normal_3d,
+        cursor_pos,
+        proximity_radius,
+        params.ior_glass,
+    );
+    let fresnel_specular =
+        (sharp_rim * (0.25 + 0.75 * key_illumination) + key_blinn + prox_fresnel * 0.5)
+            .clamp(0.0, 1.0);
+    let (_bevel_rgb, edge_refraction_factor, blur_mix_weight) =
+        refract_bevel_chromatic_rgb(pt, sample, params);
+    let (fresnel_rim_factor, bipolar_glare_factor) =
+        anisotropic_bipolar_rim_glare(sample, params, None);
 
     GlassSurfaceSample {
         coverage,
@@ -193,5 +289,9 @@ pub fn evaluate_glass_surface_sample(
         dome_elevation,
         key_illumination,
         fresnel_specular,
+        edge_refraction_factor,
+        blur_mix_weight,
+        fresnel_rim_factor,
+        bipolar_glare_factor,
     }
 }

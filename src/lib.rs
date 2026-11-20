@@ -102,16 +102,20 @@
 
 pub mod kinematics;
 pub mod optics;
+mod optics_step9;
 pub mod sdf;
 
 pub use glam::{Vec2 as GlamVec2, Vec3 as GlamVec3};
 pub use kinematics::{deform_viscous_droplet_point, DualSpringMorphController};
 pub use optics::{
-    dome_normal_3d_from_sdf, evaluate_glass_surface_sample, evaluate_schlick_fresnel_and_blinn_phong, refract_chromatic_rgb,
-    refract_ray_snell_3d, GlassSurfaceSample, LiquidGlassOpticalParams,
+    anisotropic_bipolar_rim_glare, cie_lch_to_srgb, compose_dielectric_lch_pixel,
+    dome_normal_3d_from_sdf, evaluate_glass_surface_sample,
+    evaluate_schlick_fresnel_and_blinn_phong, exponential_sdf_attenuation,
+    refract_bevel_chromatic_rgb, refract_chromatic_rgb, refract_ray_snell_3d,
+    snell_bevel_edge_factor, srgb_to_cie_lch, GlassSurfaceSample, LiquidGlassOpticalParams,
 };
 pub use sdf::{
-    sdf_annular_rounded_sector_sample, sdf_closed_polyline_sample, sdf_curved_stadium_arc_sample, sdf_rounded_capsule_sample,
-    sdf_smooth_intersect_with_grad, sdf_smooth_subtract_with_grad, sdf_smooth_union_with_grad, tessellate_meniscus_bridge,
-    MeniscusMesh2d, SdfSample2d,
+    sdf_annular_rounded_sector_sample, sdf_closed_polyline_sample, sdf_curved_stadium_arc_sample,
+    sdf_rounded_capsule_sample, sdf_smooth_intersect_with_grad, sdf_smooth_subtract_with_grad,
+    sdf_smooth_union_with_grad, tessellate_meniscus_bridge, MeniscusMesh2d, SdfSample2d,
 };

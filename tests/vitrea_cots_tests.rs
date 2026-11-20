@@ -30,28 +30,53 @@ fn tc_vitrea_01_closed_polyline_letter_o_contour_sdf_and_zero_bloat_dependencies
 
     // 1. Interior point at (100, 100) must have strictly negative SDF distance
     let s_in = sdf_closed_polyline_sample(vec2(100.0, 100.0), &contour);
-    assert!(s_in.distance < -30.0, "Center of closed contour must be inside (d < -30), got {}", s_in.distance);
+    assert!(
+        s_in.distance < -30.0,
+        "Center of closed contour must be inside (d < -30), got {}",
+        s_in.distance
+    );
 
     // 2. Exterior point at (160, 100) must have strictly positive SDF distance and outward +X gradient
     let s_out = sdf_closed_polyline_sample(vec2(160.0, 100.0), &contour);
-    assert!(s_out.distance > 15.0, "Exterior point (160, 100) must have d > 15, got {}", s_out.distance);
-    assert!(s_out.gradient.x > 0.9 && s_out.gradient.y.abs() < 0.2, "Gradient at +X must point right, got {:?}", s_out.gradient);
+    assert!(
+        s_out.distance > 15.0,
+        "Exterior point (160, 100) must have d > 15, got {}",
+        s_out.distance
+    );
+    assert!(
+        s_out.gradient.x > 0.9 && s_out.gradient.y.abs() < 0.2,
+        "Gradient at +X must point right, got {:?}",
+        s_out.gradient
+    );
 
     // 3. Point near right inner rim (136, 100) converted to 3D dome normal must tilt toward +X with unit norm
     let s_rim = sdf_closed_polyline_sample(vec2(136.0, 100.0), &contour);
     let n_rim = dome_normal_3d_from_sdf(s_rim, 8.0);
-    assert!((n_rim.length() - 1.0).abs() < 1e-4, "3D dome normal must be unit length, got {n_rim:?}");
-    assert!(n_rim.x > 0.3 && n_rim.z > 0.2, "Rim normal at right edge must have +nx and +nz, got {n_rim:?}");
+    assert!(
+        (n_rim.length() - 1.0).abs() < 1e-4,
+        "3D dome normal must be unit length, got {n_rim:?}"
+    );
+    assert!(
+        n_rim.x > 0.3 && n_rim.z > 0.2,
+        "Rim normal at right edge must have +nx and +nz, got {n_rim:?}"
+    );
 }
 
 #[test]
 fn tc_vitrea_02_exact_3d_snellius_refraction_and_chromatic_dispersion() {
     let pt = vec2(120.0, 100.0);
     // 45-degree tilted normal in +X/+Z plane
-    let normal = vec3(std::f32::consts::FRAC_1_SQRT_2, 0.0, std::f32::consts::FRAC_1_SQRT_2);
+    let normal = vec3(
+        std::f32::consts::FRAC_1_SQRT_2,
+        0.0,
+        std::f32::consts::FRAC_1_SQRT_2,
+    );
     let ior = 1.48f32;
     let refr = refract_ray_snell_3d(pt, normal, 10.0, ior);
-    assert!(refr.x < pt.x - 1.5, "Snellius refraction through +X tilted dome must bend ray inward (-X), got {refr:?}");
+    assert!(
+        refr.x < pt.x - 1.5,
+        "Snellius refraction through +X tilted dome must bend ray inward (-X), got {refr:?}"
+    );
 
     // Verify exact Snell's law: sin(theta_1) / sin(theta_2) == ior via glam::Vec3::refract
     let incident = vec3(0.0, 0.0, -1.0);
@@ -93,12 +118,31 @@ fn tc_vitrea_03_lyon_meniscus_bridge_tessellation_and_schlick_fresnel() {
     );
 
     // Schlick-Fresnel: grazing rim normal (nz = 0.1) must produce much stronger reflectance than flat normal (nz = 1.0)
-    let f_flat = evaluate_schlick_fresnel_and_blinn_phong(vec2(100.0, 100.0), vec3(0.0, 0.0, 1.0), Some(vec2(110.0, 100.0)), 72.0, 1.48);
-    let f_rim = evaluate_schlick_fresnel_and_blinn_phong(vec2(100.0, 100.0), vec3(0.995, 0.0, 0.1), Some(vec2(110.0, 100.0)), 72.0, 1.48);
+    let f_flat = evaluate_schlick_fresnel_and_blinn_phong(
+        vec2(100.0, 100.0),
+        vec3(0.0, 0.0, 1.0),
+        Some(vec2(110.0, 100.0)),
+        72.0,
+        1.48,
+    );
+    let f_rim = evaluate_schlick_fresnel_and_blinn_phong(
+        vec2(100.0, 100.0),
+        vec3(0.995, 0.0, 0.1),
+        Some(vec2(110.0, 100.0)),
+        72.0,
+        1.48,
+    );
     assert!(f_rim > f_flat + 0.15, "Grazing Schlick-Fresnel rim must exceed flat center reflectance (flat={f_flat}, rim={f_rim})");
 
-    let sec_s = sdf_annular_rounded_sector_sample(vec2(150.0, 95.0), center, (30.0, 78.0), (-90.0, 22.0), 6.0);
-    let arc_s = sdf_curved_stadium_arc_sample(vec2(150.0, 52.0), center, (88.0, 108.0), (-118.0, -62.0));
+    let sec_s = sdf_annular_rounded_sector_sample(
+        vec2(150.0, 95.0),
+        center,
+        (30.0, 78.0),
+        (-90.0, 22.0),
+        6.0,
+    );
+    let arc_s =
+        sdf_curved_stadium_arc_sample(vec2(150.0, 52.0), center, (88.0, 108.0), (-118.0, -62.0));
     assert!(sec_s.distance < 0.0 && arc_s.distance < 0.0);
 }
 
@@ -124,7 +168,10 @@ fn tc_vitrea_04_crates_io_metadata_readme_licenses_and_doctest_readiness() {
     }
     for required_file in ["README.md", "LICENSE-MIT", "LICENSE-APACHE"] {
         let p = manifest_dir.join(required_file);
-        assert!(p.is_file(), "REQ-016-00.3 violation: missing `{required_file}` in vitrea crate root");
+        assert!(
+            p.is_file(),
+            "REQ-016-00.3 violation: missing `{required_file}` in vitrea crate root"
+        );
         let len = std::fs::metadata(&p).map_or(0, |m| m.len());
         assert!(len > 200, "REQ-016-00.3 violation: `{required_file}` must be non-trivial (> 200 bytes), got {len}");
     }
@@ -132,6 +179,10 @@ fn tc_vitrea_04_crates_io_metadata_readme_licenses_and_doctest_readiness() {
         ("src/lib.rs", include_str!("../src/lib.rs")),
         ("src/sdf.rs", include_str!("../src/sdf.rs")),
         ("src/optics.rs", include_str!("../src/optics.rs")),
+        (
+            "src/optics_step9.rs",
+            include_str!("../src/optics_step9.rs"),
+        ),
         ("src/kinematics.rs", include_str!("../src/kinematics.rs")),
     ] {
         assert!(
@@ -174,21 +225,30 @@ fn tc_vitrea_05_evaluate_glass_surface_sample_all_4_sdf_families_and_mc_purity()
     // Verify coverage boundary semantics at d = -1.0, 0.0, +1.0
     let cov_in = evaluate_glass_surface_sample(
         vec2(0.0, 0.0),
-        SdfSample2d { distance: -1.0, gradient: vec2(1.0, 0.0) },
+        SdfSample2d {
+            distance: -1.0,
+            gradient: vec2(1.0, 0.0),
+        },
         &params,
         cursor,
         72.0,
     );
     let cov_edge = evaluate_glass_surface_sample(
         vec2(0.0, 0.0),
-        SdfSample2d { distance: 0.0, gradient: vec2(1.0, 0.0) },
+        SdfSample2d {
+            distance: 0.0,
+            gradient: vec2(1.0, 0.0),
+        },
         &params,
         cursor,
         72.0,
     );
     let cov_out = evaluate_glass_surface_sample(
         vec2(0.0, 0.0),
-        SdfSample2d { distance: 1.0, gradient: vec2(1.0, 0.0) },
+        SdfSample2d {
+            distance: 1.0,
+            gradient: vec2(1.0, 0.0),
+        },
         &params,
         cursor,
         72.0,
@@ -212,23 +272,55 @@ fn tc_vitrea_05_evaluate_glass_surface_sample_all_4_sdf_families_and_mc_purity()
         (
             "capsule",
             vec2(137.0, 100.0),
-            sdf_rounded_capsule_sample(vec2(137.0, 100.0), vec2(100.0, 100.0), vec2(40.0, 20.0), 12.0),
+            sdf_rounded_capsule_sample(
+                vec2(137.0, 100.0),
+                vec2(100.0, 100.0),
+                vec2(40.0, 20.0),
+                12.0,
+            ),
             vec2(100.0, 100.0),
-            sdf_rounded_capsule_sample(vec2(100.0, 100.0), vec2(100.0, 100.0), vec2(40.0, 20.0), 12.0),
+            sdf_rounded_capsule_sample(
+                vec2(100.0, 100.0),
+                vec2(100.0, 100.0),
+                vec2(40.0, 20.0),
+                12.0,
+            ),
         ),
         (
             "annular_sector",
             vec2(100.0, 25.0),
-            sdf_annular_rounded_sector_sample(vec2(100.0, 25.0), vec2(100.0, 100.0), (30.0, 78.0), (-90.0, 25.0), 6.0),
+            sdf_annular_rounded_sector_sample(
+                vec2(100.0, 25.0),
+                vec2(100.0, 100.0),
+                (30.0, 78.0),
+                (-90.0, 25.0),
+                6.0,
+            ),
             vec2(100.0, 46.0),
-            sdf_annular_rounded_sector_sample(vec2(100.0, 46.0), vec2(100.0, 100.0), (30.0, 78.0), (-90.0, 25.0), 6.0),
+            sdf_annular_rounded_sector_sample(
+                vec2(100.0, 46.0),
+                vec2(100.0, 100.0),
+                (30.0, 78.0),
+                (-90.0, 25.0),
+                6.0,
+            ),
         ),
         (
             "curved_stadium_arc",
             vec2(100.0, 18.0),
-            sdf_curved_stadium_arc_sample(vec2(100.0, 18.0), vec2(100.0, 100.0), (64.0, 84.0), (-125.0, -55.0)),
+            sdf_curved_stadium_arc_sample(
+                vec2(100.0, 18.0),
+                vec2(100.0, 100.0),
+                (64.0, 84.0),
+                (-125.0, -55.0),
+            ),
             vec2(100.0, 26.0),
-            sdf_curved_stadium_arc_sample(vec2(100.0, 26.0), vec2(100.0, 100.0), (64.0, 84.0), (-125.0, -55.0)),
+            sdf_curved_stadium_arc_sample(
+                vec2(100.0, 26.0),
+                vec2(100.0, 100.0),
+                (64.0, 84.0),
+                (-125.0, -55.0),
+            ),
         ),
         (
             "closed_polyline",
@@ -251,12 +343,20 @@ fn tc_vitrea_05_evaluate_glass_surface_sample_all_4_sdf_families_and_mc_purity()
             sdf_plateau.distance
         );
 
-        let gs_bevel: GlassSurfaceSample = evaluate_glass_surface_sample(pt_bevel, sdf_bevel, &params, cursor, 72.0);
-        let gs_plateau: GlassSurfaceSample = evaluate_glass_surface_sample(pt_plateau, sdf_plateau, &params, cursor, 72.0);
+        let gs_bevel: GlassSurfaceSample =
+            evaluate_glass_surface_sample(pt_bevel, sdf_bevel, &params, cursor, 72.0);
+        let gs_plateau: GlassSurfaceSample =
+            evaluate_glass_surface_sample(pt_plateau, sdf_plateau, &params, cursor, 72.0);
 
         // 1. Unit normal invariant
-        assert!((gs_bevel.normal_3d.length() - 1.0).abs() < 1e-4, "{name}: bevel normal not unit");
-        assert!((gs_plateau.normal_3d - vec3(0.0, 0.0, 1.0)).length() < 1e-4, "{name}: plateau normal must be +Z");
+        assert!(
+            (gs_bevel.normal_3d.length() - 1.0).abs() < 1e-4,
+            "{name}: bevel normal not unit"
+        );
+        assert!(
+            (gs_plateau.normal_3d - vec3(0.0, 0.0, 1.0)).length() < 1e-4,
+            "{name}: plateau normal must be +Z"
+        );
 
         // 2. Monotone dome elevation invariant (0 < bevel < plateau == 1.0)
         assert!(
@@ -282,7 +382,9 @@ fn tc_vitrea_05_evaluate_glass_surface_sample_all_4_sdf_families_and_mc_purity()
 
         let [pr, pg, pb] = gs_plateau.refracted_rgb_pts;
         assert!(
-            (pr - pt_plateau).length() < 1e-5 && (pg - pt_plateau).length() < 1e-5 && (pb - pt_plateau).length() < 1e-5,
+            (pr - pt_plateau).length() < 1e-5
+                && (pg - pt_plateau).length() < 1e-5
+                && (pb - pt_plateau).length() < 1e-5,
             "{name}: flat interior plateau must produce zero refraction shift, got {:?}",
             gs_plateau.refracted_rgb_pts
         );
