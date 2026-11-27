@@ -102,19 +102,28 @@
 
 pub mod kinematics;
 pub mod optics;
+/// Tahoe `QuartzCore` (`default.metallib` / `CA::ColorMatrix`) 5-Sublayer Optics & Colorimetry.
+pub mod optics_tahoe;
 pub mod sdf;
 
 pub use glam::{Vec2 as GlamVec2, Vec3 as GlamVec3};
-pub use kinematics::{deform_viscous_droplet_point, DualSpringMorphController};
+pub use kinematics::{
+    deform_viscous_droplet_point, DualSpringMorphController, ViscousSpringState2d,
+};
 pub use optics::{
-    anisotropic_bipolar_rim_glare, cie_lch_to_srgb, compose_dielectric_lch_pixel,
-    dome_normal_3d_from_sdf, evaluate_glass_surface_sample,
-    evaluate_schlick_fresnel_and_blinn_phong, exponential_sdf_attenuation,
+    anisotropic_bipolar_rim_glare, apply_sublayer1_vibrant_color_matrix,
+    apply_sublayer3_screen_fill, apply_ycc_color_matrix_3x4, cie_lch_to_srgb,
+    compose_dielectric_lch_pixel, dome_normal_3d_from_sdf, evaluate_glass_surface_sample,
+    evaluate_piecewise_blur_opacity, evaluate_schlick_fresnel_and_blinn_phong,
+    evaluate_sublayer4_5_rim_highlights, exponential_sdf_attenuation,
+    luminance_damped_edge_bleed_weight, quarter_circle_refraction_disp,
     refract_bevel_chromatic_rgb, refract_chromatic_rgb, refract_ray_snell_3d,
-    snell_bevel_edge_factor, srgb_to_cie_lch, GlassSurfaceSample, LiquidGlassOpticalParams,
+    snell_bevel_edge_factor, srgb_to_cie_lch, ycc_composite_color_matrix, GlassSurfaceSample,
+    LiquidGlassOpticalParams,
 };
 pub use sdf::{
-    sdf_annular_rounded_sector_sample, sdf_closed_polyline_sample, sdf_curved_stadium_arc_sample,
-    sdf_rounded_capsule_sample, sdf_smooth_intersect_with_grad, sdf_smooth_subtract_with_grad,
-    sdf_smooth_union_with_grad, tessellate_meniscus_bridge, MeniscusMesh2d, SdfSample2d,
+    gaussian_erf_shadow_mask, sdf_annular_rounded_sector_sample, sdf_closed_polyline_sample,
+    sdf_curved_stadium_arc_sample, sdf_rounded_capsule_sample, sdf_smooth_intersect_with_grad,
+    sdf_smooth_subtract_with_grad, sdf_smooth_union_with_grad, sdf_supercircle_sample,
+    tessellate_meniscus_bridge, MeniscusMesh2d, SdfSample2d,
 };

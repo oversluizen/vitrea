@@ -73,3 +73,58 @@ pub fn deform_viscous_droplet_point(
     let c_perp = rel.dot(u_perp);
     center + u * (c_par * lambda_par) + u_perp * (c_perp * lambda_perp)
 }
+
+/// Canonical 60 Hz second-order viscous spring-damper state for 2D moving glass droplets
+/// with `0 Hz` Reactive Idle settle detection and isochoric area conservation (`det(J) == 1.0`) (`REQ-VITREA-08.4`).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ViscousSpringState2d {
+    /// Current 2D droplet center in logical points.
+    pub position_pt: [f32; 2],
+    /// Current 2D velocity vector in points per second (`[0.0, 0.0]` when settled at `0 Hz`).
+    pub velocity_pt_per_sec: [f32; 2],
+}
+
+impl ViscousSpringState2d {
+    /// Creates a stationary [`ViscousSpringState2d`] at `initial_pt`.
+    #[must_use]
+    pub const fn new(initial_pt: [f32; 2]) -> Self {
+        Self {
+            position_pt: initial_pt,
+            velocity_pt_per_sec: [0.0, 0.0],
+        }
+    }
+
+    /// Advances the spring by one 60 Hz timestep (`dt = 1/60 s`) toward `target_pt`.
+    /// Returns `true` while motion continues, or `false` (`0 Hz` Reactive Idle) once settled.
+    pub fn step_60hz(&mut self, target_pt: [f32; 2], omega: f32, zeta: f32) -> bool {
+        const DT: f32 = 1.0 / 60.0;
+        let dx = target_pt[0] - self.position_pt[0];
+        let dy = target_pt[1] - self.position_pt[1];
+        let ax = dx * (omega * omega) - self.velocity_pt_per_sec[0] * (2.0 * zeta * omega);
+        let ay = dy * (omega * omega) - self.velocity_pt_per_sec[1] * (2.0 * zeta * omega);
+        self.velocity_pt_per_sec[0] += ax * DT;
+        self.velocity_pt_per_sec[1] += ay * DT;
+        self.position_pt[0] += self.velocity_pt_per_sec[0] * DT;
+        self.position_pt[1] += self.velocity_pt_per_sec[1] * DT;
+
+        let rem_dist = (target_pt[0] - self.position_pt[0])
+            .hypot(target_pt[1] - self.position_pt[1]);
+        let speed = self.velocity_pt_per_sec[0].hypot(self.velocity_pt_per_sec[1]);
+        if rem_dist < 0.05 && speed < 0.5 {
+            self.position_pt = target_pt;
+            self.velocity_pt_per_sec = [0.0, 0.0];
+            false
+        } else {
+            true
+        }
+    }
+
+    /// Evaluates the 2D Jacobian determinant `det(J)` of [`deform_viscous_droplet_point`] at the current velocity.
+    #[must_use]
+    pub fn jacobian_determinant(&self, r_ref: f32, stretch_gain: f32) -> f32 {
+        let v = Vec2::from_array(self.velocity_pt_per_sec) * (1.0 / 60.0);
+        let px = deform_viscous_droplet_point(Vec2::X, Vec2::ZERO, v, r_ref, 0.0, (stretch_gain, 0.0));
+        let py = deform_viscous_droplet_point(Vec2::Y, Vec2::ZERO, v, r_ref, 0.0, (stretch_gain, 0.0));
+        (px.x * py.y - px.y * py.x).abs()
+    }
+}

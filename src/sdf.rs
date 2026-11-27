@@ -88,6 +88,69 @@ pub fn sdf_rounded_capsule_sample(
     }
 }
 
+#[inline]
+fn raw_supercircle_dist(pt: Vec2, center: Vec2, half_extents: Vec2, corner_radius: f32) -> f32 {
+    let min_ext = half_extents.x.min(half_extents.y).max(0.0);
+    let r = corner_radius.clamp(0.0, min_ext);
+    if r <= 1e-6 {
+        let q = (pt - center).abs() - half_extents;
+        return q.max(Vec2::ZERO).length() + q.x.max(q.y).min(0.0);
+    }
+    let is_circ = ((r - 0.65 * min_ext) / (0.35 * min_ext).max(1e-5)).clamp(0.0, 1.0);
+    let r0 = (r * 1.528_664_8).max(1e-6);
+    let r_box = r0 + (r - r0) * is_circ;
+    let rel_abs = (pt - center).abs();
+    let q_box = rel_abs - (half_extents - Vec2::splat(r_box));
+    let u = ((rel_abs - (half_extents - Vec2::splat(r0))) / r0).max(Vec2::ZERO);
+    let r_len = u.length();
+    let u_max = u.x.max(u.y);
+    let m = if u_max > 1e-6 {
+        (u.x.min(u.y) / u_max).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let poly = (((-0.926_054 * m + 3.156_009_7) * m - 3.641_22) * m + 1.268_029_6) * m + 0.268_531;
+    let denom = (1.0 - m * m * r_len.clamp(0.0, 1.0) * poly).max(1e-4);
+    let d_sc = r_len + 1.0 - 1.0 / denom;
+    let u_circ = (u * 1.528_664_8 - Vec2::splat(0.528_664_8)).max(Vec2::ZERO);
+    let d_circ = u_circ.length() * 0.654_165_6 + 0.345_834_4;
+    let d_norm = d_sc + (d_circ - d_sc) * is_circ - 1.0;
+    q_box.x.max(q_box.y).min(0.0) + r0 * d_norm
+}
+
+/// Evaluates Apple Tahoe's G2 continuous-curvature 4th-degree rational `supercircle_sdf`
+/// (`_ZN2CA3OGL5Metal12ShaderUtils_IfE15supercircle_sdfEDv2_fS4_fS4_`, `qc_mod_3.ll` lines 956–1043, `REQ-VITREA-09.1`).
+#[inline]
+#[must_use]
+pub fn sdf_supercircle_sample(
+    pt: Vec2,
+    center: Vec2,
+    half_extents: Vec2,
+    corner_radius: f32,
+) -> SdfSample2d {
+    let distance = raw_supercircle_dist(pt, center, half_extents, corner_radius);
+    let eps = 0.125f32;
+    let dx = raw_supercircle_dist(pt + vec2(eps, 0.0), center, half_extents, corner_radius)
+        - raw_supercircle_dist(pt - vec2(eps, 0.0), center, half_extents, corner_radius);
+    let dy = raw_supercircle_dist(pt + vec2(0.0, eps), center, half_extents, corner_radius)
+        - raw_supercircle_dist(pt - vec2(0.0, eps), center, half_extents, corner_radius);
+    SdfSample2d {
+        distance,
+        gradient: normalize_or_x(vec2(dx, dy)),
+    }
+}
+
+/// Evaluates Apple Tahoe's 4th-degree `erf` Gaussian shadow mask from `QuartzCore` `glass_background_base`
+/// (`qc_mod_3.ll` lines 99–116, `REQ-VITREA-09.2`).
+#[inline]
+#[must_use]
+pub fn gaussian_erf_shadow_mask(d_shadow: f32, inv_radius: f32) -> f32 {
+    let u = 4.0 * (0.25 * d_shadow * inv_radius + 0.5).clamp(0.0, 1.0) - 2.0;
+    let u2 = u * u;
+    let p = -0.560_546_9 + u2 * (0.168_212_89 + u2 * (-0.033_264_16 + 0.002_954_48 * u2));
+    (0.5 + u * p).clamp(0.0, 1.0)
+}
+
 fn raw_annular_sector_dist(
     pt: Vec2,
     center: Vec2,
@@ -234,14 +297,18 @@ pub fn sdf_closed_polyline_sample(pt: Vec2, contour: &[Vec2]) -> SdfSample2d {
     }
 }
 
-/// C1-continuous polynomial smooth-minimum SDF union (`a ∪ b`) with chain-rule gradient.
+/// C1-continuous polynomial smooth-minimum SDF union (`a ∪ b`) with Apple `CASDFLayer` gradient-dot-product weighting
+/// (`_ZN2CA3OGL5Metal12ShaderUtils_IDhE9sdf_unionEDv4_DhS4_Dh`, `qc_mod_0.ll` lines 5697–5733, `REQ-VITREA-09.4`).
 #[inline]
 pub fn sdf_smooth_union_with_grad(a: SdfSample2d, b: SdfSample2d, merge_k: f32) -> SdfSample2d {
-    let k = merge_k.max(1e-5);
-    let h = (0.5 + 0.5 * (b.distance - a.distance) / k).clamp(0.0, 1.0);
+    let k_eff = (0.5 - 0.5 * a.gradient.dot(b.gradient)).clamp(0.0, 1.0) * merge_k;
+    if k_eff <= 1e-5 {
+        return if a.distance <= b.distance { a } else { b };
+    }
+    let h = (0.5 + 0.5 * (b.distance - a.distance) / k_eff).clamp(0.0, 1.0);
     let inv_h = 1.0 - h;
     SdfSample2d {
-        distance: b.distance * inv_h + a.distance * h - k * h * inv_h,
+        distance: b.distance * inv_h + a.distance * h - k_eff * h * inv_h,
         gradient: normalize_or_x(b.gradient * inv_h + a.gradient * h),
     }
 }

@@ -102,32 +102,16 @@ pub struct LiquidGlassOpticalParams {
 impl Default for LiquidGlassOpticalParams {
     fn default() -> Self {
         Self {
-            ior_glass: 1.48,
-            ior_dispersion_rgb: [1.474, 1.480, 1.488],
-            fresnel_f0: 0.0375,
-            bevel_width_pt: 8.0,
-            dome_thickness_pt: 6.0,
-            vibrancy_chroma_boost: 1.50,
-            meniscus_merge_k_pt: 6.0,
-            bevel_angle_exponent: 2.0,
-            refraction_depth_factor: 1.4,
-            chromatic_channel_ratios: [0.98, 1.00, 1.02],
-            dispersion_gain: 7.0,
-            blur_transition_exponent: 0.5,
-            fresnel_range_ratio: 1.5,
-            fresnel_hardness: 0.20,
-            fresnel_exponent: 5.0,
-            fresnel_lch_lightness_boost: 20.0,
-            fresnel_mix_gain: 0.70,
-            glare_angle_rad: -std::f32::consts::FRAC_PI_4,
-            glare_lobe_gain: 1.2,
-            glare_opposite_lobe_ratio: 0.80,
-            glare_convergence: 0.50,
-            glare_lch_lightness_boost: 150.0,
-            glare_lch_chroma_boost: 30.0,
-            base_tint_mix_scale: 0.80,
-            shadow_decay_length_pt: 12.5,
-            shadow_max_opacity: 0.60,
+            ior_glass: 1.48, ior_dispersion_rgb: [1.474, 1.480, 1.488], fresnel_f0: 0.0375,
+            bevel_width_pt: 8.0, dome_thickness_pt: 6.0, vibrancy_chroma_boost: 1.50,
+            meniscus_merge_k_pt: 6.0, bevel_angle_exponent: 2.0, refraction_depth_factor: 1.4,
+            chromatic_channel_ratios: [0.98, 1.00, 1.02], dispersion_gain: 7.0,
+            blur_transition_exponent: 0.5, fresnel_range_ratio: 1.5, fresnel_hardness: 0.20,
+            fresnel_exponent: 5.0, fresnel_lch_lightness_boost: 20.0, fresnel_mix_gain: 0.70,
+            glare_angle_rad: -std::f32::consts::FRAC_PI_4, glare_lobe_gain: 1.2,
+            glare_opposite_lobe_ratio: 0.80, glare_convergence: 0.50,
+            glare_lch_lightness_boost: 150.0, glare_lch_chroma_boost: 30.0,
+            base_tint_mix_scale: 0.80, shadow_decay_length_pt: 12.5, shadow_max_opacity: 0.60,
         }
     }
 }
@@ -387,32 +371,20 @@ pub fn evaluate_glass_surface_sample(
     let s = ((-sample.distance) / bevel_w).clamp(0.0, 1.0);
     let dome_elevation = (1.0 - (1.0 - s).powi(2)).max(0.0).sqrt();
     let normal_3d = dome_normal_3d_from_sdf(sample, bevel_w);
-    let refracted_rgb_pts = refract_chromatic_rgb(
-        pt,
-        normal_3d,
-        params.dome_thickness_pt,
-        params.ior_dispersion_rgb,
-    );
+    let refracted_rgb_pts =
+        refract_chromatic_rgb(pt, normal_3d, params.dome_thickness_pt, params.ior_dispersion_rgb);
     const INV_SQRT3: f32 = 0.577_350_26;
     let key_light = vec3(-INV_SQRT3, -INV_SQRT3, INV_SQRT3);
     let key_illumination = normal_3d.dot(key_light).clamp(0.0, 1.0);
     let bevel_t = (1.0 - normal_3d.z.clamp(0.0, 1.0)).clamp(0.0, 1.0);
-    let key_blinn = if bevel_t <= 1e-6 {
-        0.0
-    } else {
-        normal_3d
-            .dot((key_light + Vec3::Z).normalize_or(Vec3::Z))
-            .clamp(0.0, 1.0)
-            .powi(16)
-            * bevel_t
-    };
+    let key_blinn = normal_3d
+        .dot((key_light + Vec3::Z).normalize_or(Vec3::Z))
+        .clamp(0.0, 1.0)
+        .powi(16)
+        * bevel_t;
     let sharp_rim = (1.0 - (s * 4.0).clamp(0.0, 1.0)).powi(2);
     let prox = evaluate_schlick_fresnel_and_blinn_phong(
-        pt,
-        normal_3d,
-        cursor_pos,
-        proximity_radius,
-        params.ior_glass,
+        pt, normal_3d, cursor_pos, proximity_radius, params.ior_glass,
     );
     let fresnel_specular =
         (sharp_rim * (0.25 + 0.75 * key_illumination) + key_blinn + prox * 0.5).clamp(0.0, 1.0);
@@ -420,18 +392,10 @@ pub fn evaluate_glass_surface_sample(
         refract_bevel_chromatic_rgb(pt, sample, params);
     let (fresnel_rim_factor, bipolar_glare_factor) =
         anisotropic_bipolar_rim_glare(sample, params, None);
-
     GlassSurfaceSample {
-        coverage,
-        normal_3d,
-        refracted_rgb_pts,
-        dome_elevation,
-        key_illumination,
-        fresnel_specular,
-        edge_refraction_factor,
-        blur_mix_weight,
-        fresnel_rim_factor,
-        bipolar_glare_factor,
+        coverage, normal_3d, refracted_rgb_pts, dome_elevation, key_illumination,
+        fresnel_specular, edge_refraction_factor, blur_mix_weight,
+        fresnel_rim_factor, bipolar_glare_factor,
     }
 }
 
@@ -446,41 +410,28 @@ pub fn compose_dielectric_lch_pixel(
     glare_gain: f32,
 ) -> [f32; 4] {
     let mix3 = |a: [f32; 3], b: [f32; 3], t: f32| {
-        (Vec3::from_array(a).lerp(Vec3::from_array(b), t.clamp(0.0, 1.0))).to_array()
+        Vec3::from_array(a).lerp(Vec3::from_array(b), t.clamp(0.0, 1.0)).to_array()
     };
     let refr = mix3(sharp_rgb, blur_rgb, sample.blur_mix_weight);
-    let base = mix3(
-        refr,
-        [tint_rgba[0], tint_rgba[1], tint_rgba[2]],
-        tint_rgba[3] * params.base_tint_mix_scale,
-    );
-    let f_mix =
-        (sample.fresnel_rim_factor * fresnel_gain * params.fresnel_mix_gain).clamp(0.0, 1.0);
+    let base = mix3(refr, [tint_rgba[0], tint_rgba[1], tint_rgba[2]], tint_rgba[3] * params.base_tint_mix_scale);
+    let f_mix = (sample.fresnel_rim_factor * fresnel_gain * params.fresnel_mix_gain).clamp(0.0, 1.0);
     let f_g = (sample.bipolar_glare_factor * glare_gain).clamp(0.0, 1.0);
     let cov = sample.coverage.clamp(0.0, 1.0);
     if f_mix <= 1e-6 && f_g <= 1e-6 {
         return [base[0], base[1], base[2], cov];
     }
     let [l, c, h] = srgb_to_cie_lch(base);
-    let after_f = if f_mix > 1e-6 {
-        let lf =
-            (l + params.fresnel_lch_lightness_boost * sample.fresnel_rim_factor * fresnel_gain)
-                .clamp(0.0, LCH_MAX_L);
-        mix3(base, cie_lch_to_srgb([lf, c, h]), f_mix)
-    } else {
-        base
-    };
-    let out = if f_g > 1e-6 {
-        let lc = (l + params.glare_lch_lightness_boost * f_g).clamp(0.0, LCH_MAX_L);
-        let cc = (c + params.glare_lch_chroma_boost * f_g).max(0.0);
-        mix3(after_f, cie_lch_to_srgb([lc, cc, h]), f_g)
-    } else {
-        after_f
-    };
-    [
-        out[0].clamp(0.0, 1.0),
-        out[1].clamp(0.0, 1.0),
-        out[2].clamp(0.0, 1.0),
-        cov,
-    ]
+    let lf = (l + params.fresnel_lch_lightness_boost * sample.fresnel_rim_factor * fresnel_gain).clamp(0.0, LCH_MAX_L);
+    let after_f = if f_mix > 1e-6 { mix3(base, cie_lch_to_srgb([lf, c, h]), f_mix) } else { base };
+    let lc = (l + params.glare_lch_lightness_boost * f_g).clamp(0.0, LCH_MAX_L);
+    let cc = (c + params.glare_lch_chroma_boost * f_g).max(0.0);
+    let out = if f_g > 1e-6 { mix3(after_f, cie_lch_to_srgb([lc, cc, h]), f_g) } else { after_f };
+    [out[0].clamp(0.0, 1.0), out[1].clamp(0.0, 1.0), out[2].clamp(0.0, 1.0), cov]
 }
+
+pub use crate::optics_tahoe::{
+    apply_sublayer1_vibrant_color_matrix, apply_sublayer3_screen_fill, apply_ycc_color_matrix_3x4,
+    evaluate_piecewise_blur_opacity, evaluate_sublayer4_5_rim_highlights,
+    luminance_damped_edge_bleed_weight, quarter_circle_refraction_disp,
+    ycc_composite_color_matrix,
+};
